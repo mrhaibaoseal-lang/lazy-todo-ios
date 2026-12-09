@@ -12,13 +12,16 @@ struct RootView: View {
         TabView(selection: $router.tab) {
             TodayView()
                 .tabItem { Label("今日", systemImage: "sun.max.fill") }
-                .tag(0)
+                .tag(AppRouter.today)
+            TodosView()
+                .tabItem { Label("待辦", systemImage: "checklist") }
+                .tag(AppRouter.todos)
+            CalendarPlaceholderView()
+                .tabItem { Label("行事曆", systemImage: "calendar") }
+                .tag(AppRouter.calendar)
             NotesView()
                 .tabItem { Label("筆記", systemImage: "square.grid.2x2.fill") }
-                .tag(1)
-            SettingsView()
-                .tabItem { Label("設定", systemImage: "gearshape.fill") }
-                .tag(2)
+                .tag(AppRouter.notes)
         }
         .tint(.orange)
         .environmentObject(router)
@@ -40,7 +43,7 @@ struct RootView: View {
             guard url.pathExtension.lowercased() == "pdf" else { return }
             Task {
                 if case .success(let note) = await PDFImport.importFile(url, context: context) {
-                    router.tab = 1
+                    router.tab = AppRouter.notes
                     openedNote = note
                 }
             }
@@ -49,13 +52,17 @@ struct RootView: View {
         guard url.scheme == "lazytodo" else { return }
         switch url.host {
         case "quick":
-            router.tab = 0
+            router.tab = AppRouter.today
             router.quickTick += 1
         case "today":
-            router.tab = 0
+            router.tab = AppRouter.today
+        case "todos":
+            router.tab = AppRouter.todos
+        case "calendar":
+            router.tab = AppRouter.calendar
         case "note":
             if let id = UUID(uuidString: url.lastPathComponent) {
-                router.tab = 1
+                router.tab = AppRouter.notes
                 openedNote = notes.first { $0.id == id }
             }
         default:

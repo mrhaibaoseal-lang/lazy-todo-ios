@@ -97,6 +97,22 @@ enum DateParser {
         return ParsedDate(date: day, hasTime: false)
     }
 
+    /// 只抓時間（給重複待辦用）：下午3點、晚上8:30、14:00，另外接受單獨的「9點」。
+    static func parseTime(_ text: String) -> (hour: Int, minute: Int)? {
+        if let m = match("(早上|上午|中午|下午|晚上|晚間)\\s*(\\d{1,2})(?:點|:(\\d{2})|時)(半)?", in: text),
+           let h = m[2].flatMap({ Int($0) }) {
+            return (adjust(h, period: m[1] ?? ""), m[3].flatMap { Int($0) } ?? (m[4] != nil ? 30 : 0))
+        }
+        if let m = match("(?<!\\d)(\\d{1,2}):(\\d{2})(?!\\d)", in: text),
+           let h = m[1].flatMap({ Int($0) }), let mi = m[2].flatMap({ Int($0) }), h < 24, mi < 60 {
+            return (h, mi)
+        }
+        if let m = match("(?<!\\d)(\\d{1,2})\\s*[點時](半)?", in: text), let h = m[1].flatMap({ Int($0) }), h < 24 {
+            return (h, m[2] != nil ? 30 : 0)
+        }
+        return nil
+    }
+
     private static func adjust(_ h: Int, period: String) -> Int {
         switch period {
         case "下午", "晚上", "晚間": return h < 12 ? h + 12 : h

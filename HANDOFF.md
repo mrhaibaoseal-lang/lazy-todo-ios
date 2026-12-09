@@ -50,7 +50,8 @@
   - 分享選單記憶體有限，掃描檔只先標記 `pdfOCRPending`，App 回前景時補做 OCR。
   - 限制／未驗證：刪除筆記時 PDF 檔不會自動清掉（只有 PDF 內頁選單刪除會清）；Drive 分享出來的實際型別（檔案或 URL）未實機驗證；@ 引用 PDF 目前只顯示標題，不顯示縮圖；文字上限 2 萬字。
 
-- **待辦獨立頁＋整月行事曆（2026-12-09 規劃定案，尚未實作）**：規格見 `正式版計畫.md` 最後一節「待辦獨立頁＋整月行事曆」，草稿 https://claude.ai/artifact/5nGW5a13yw8DqkLsmZmjAq 。底部改四分頁（今日／待辦／行事曆／筆記），設定移到今日頁右上角。先做「第一批」；iPhone 行事曆不做。建議拆兩個 PR：①資料（TodoItem 新欄位、TodoList、重複、解析）＋待辦頁＋詳情＋四分頁；②行事曆頁。
+- **待辦獨立頁＋整月行事曆（2026-12-09 規劃定案；PR①＝資料＋待辦頁＋詳情＋四分頁已實作，PR②＝整月行事曆）**：規格見 `正式版計畫.md` 最後一節「待辦獨立頁＋整月行事曆」，草稿 https://claude.ai/artifact/5nGW5a13yw8DqkLsmZmjAq 。底部改四分頁（今日／待辦／行事曆／筆記），設定移到今日頁右上角。先做「第一批」；iPhone 行事曆不做。
+  - PR① 實作重點：`Shared/TodoModels.swift`（TodoList、RepeatRule、子項目）、`Shared/TodoInput.swift`（每週一／#清單／!）、`LazyTodo/TodoOps.swift`（完成會產生下一次重複、延一天）、`Views/Todos/`。分頁編號改用 `AppRouter.today/todos/calendar/notes`（0/1/2/3）；設定改成今日頁右上角齒輪（sheet）。限制：沒在實機驗證；重複待辦取消完成不會刪掉已產生的下一次；清單只能新增、刪除（長按膠囊），改名顏色的 `TodoListEditSheet(list:)` 已寫好但還沒接入口。建議拆兩個 PR：①資料（TodoItem 新欄位、TodoList、重複、解析）＋待辦頁＋詳情＋四分頁；②行事曆頁。
 
 ## 下一階段（建議順序）
 1. （已完成，見上）分享選單、照片、OCR。

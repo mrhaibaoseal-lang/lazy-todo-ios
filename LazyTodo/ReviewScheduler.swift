@@ -42,20 +42,31 @@ enum ReviewScheduler {
         for t in todos where !t.isDone {
             guard let due = t.dueDate else { continue }
             let info = ["todoID": t.id.uuidString]
-            for offset in [3, 1] {
-                guard let day = cal.date(byAdding: .day, value: -offset, to: cal.startOfDay(for: due)) else { continue }
-                let fire = at(9, on: day)
-                guard fire > now else { continue }
-                let id = "\(prefix)A.\(t.id).\(offset)"
-                wanted[id] = (fire, request(id: id, title: "快到了：\(t.title)",
-                                            body: "\(DateText.mdE(due)) 到期（還有 \(offset) 天）",
-                                            fire: fire, category: "TODO_REMINDER", userInfo: info))
-            }
-            let fire = t.hasTime ? due : at(9, on: due)
-            if fire > now {
-                let id = "\(prefix)T.\(t.id)"
-                wanted[id] = (fire, request(id: id, title: t.title, body: "今天要做",
-                                            fire: fire, category: "TODO_REMINDER", userInfo: info))
+            if t.remindOffsets.isEmpty {
+                for offset in [3, 1] {
+                    guard let day = cal.date(byAdding: .day, value: -offset, to: cal.startOfDay(for: due)) else { continue }
+                    let fire = at(9, on: day)
+                    guard fire > now else { continue }
+                    let id = "\(prefix)A.\(t.id).\(offset)"
+                    wanted[id] = (fire, request(id: id, title: "快到了：\(t.title)",
+                                                body: "\(DateText.mdE(due)) 到期（還有 \(offset) 天）",
+                                                fire: fire, category: "TODO_REMINDER", userInfo: info))
+                }
+                let fire = t.hasTime ? due : at(9, on: due)
+                if fire > now {
+                    let id = "\(prefix)T.\(t.id)"
+                    wanted[id] = (fire, request(id: id, title: t.title, body: "今天要做",
+                                                fire: fire, category: "TODO_REMINDER", userInfo: info))
+                }
+            } else {
+                let base = t.hasTime ? due : at(9, on: due)
+                for off in t.remindOffsets {
+                    guard let fire = cal.date(byAdding: .minute, value: off, to: base), fire > now else { continue }
+                    let id = "\(prefix)T.\(t.id).o\(off)"
+                    wanted[id] = (fire, request(id: id, title: off == 0 ? t.title : "快到了：\(t.title)",
+                                                body: off == 0 ? "今天要做" : "\(DateText.mdE(due)) 到期",
+                                                fire: fire, category: "TODO_REMINDER", userInfo: info))
+                }
             }
         }
 

@@ -70,6 +70,18 @@ final class TodoItem {
     var createdAt: Date = Date()
     var sourceNoteID: UUID? = nil
 
+    // 待辦頁新增欄位（全部有預設值，SwiftData 輕量遷移）
+    var notes: String = ""
+    var isFlagged: Bool = false
+    var list: TodoList? = nil
+    var repeatRule: String = "none"        // none／daily／weekly:1,3,5（1=週一…7=週日）／monthly／yearly
+    var remindOffsets: [Int] = []          // 相對提醒時間（分鐘），例如 [-1440, 0]；空的＝預設（前 3 天／前 1 天／當天）
+    var subtasksData: Data? = nil          // 子項目（JSON）
+    var projectID: UUID? = nil
+    var sortIndex: Int = 0
+    var showInCalendar: Bool = true
+    var repeatSpawned: Bool = false        // 重複待辦完成時已產生下一次
+
     init(title: String, dueDate: Date? = nil, hasTime: Bool = false) {
         self.title = title
         self.dueDate = dueDate
