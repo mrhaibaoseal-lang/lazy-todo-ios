@@ -16,6 +16,8 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
 
     /// 收到按鈕結果後發給畫面的通知，讓畫面重新讀資料。
     static let didReceiveAction = Notification.Name("LazyTodoDidReceiveAction")
+    /// 點了通知本身：打開那件待辦／那則筆記／那個專案。
+    static let openItem = Notification.Name("LazyTodoOpenItem")
 
     func setUp() {
         let center = UNUserNotificationCenter.current()
@@ -102,8 +104,14 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
         let actionID = response.actionIdentifier
         await MainActor.run { Self.apply(action: actionID, info: info) }
 
+        let ids = info.reduce(into: [String: String]()) { r, kv in
+            if let k = kv.key as? String, let v = kv.value as? String { r[k] = v }
+        }
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: Self.didReceiveAction, object: nil)
+            if actionID == UNNotificationDefaultActionIdentifier {
+                NotificationCenter.default.post(name: Self.openItem, object: nil, userInfo: ids)
+            }
         }
     }
 

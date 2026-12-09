@@ -21,8 +21,8 @@ struct BlockRow: View {
     @Environment(\.openURL) private var openLink
 
     /// 有文字輸入框的區塊不掛長按選單：長按要留給系統的選字、貼上（格式、移動、刪除改由右邊的把手選單做）。
-    private static let textual: Set<BlockType> = [.h1, .h2, .text, .todo, .bullet, .toggle, .callout, .table, .subpage,
-                                                  .scene, .action, .character, .dialogue, .transition]
+    /// 只有圖片、機位圖、分隔線、引用這種「沒有打字的地方」的區塊才掛長按選單。
+    private static let menuTypes: Set<BlockType> = [.image, .cameraPlan, .divider, .noteRef]
 
     @ViewBuilder
     var body: some View {
@@ -30,10 +30,10 @@ struct BlockRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .sheet(isPresented: $showIconPicker) { IconPickerSheet { block.icon = $0 } }
             .sheet(item: $openProject) { p in NavigationStack { ProjectDetailView(project: p) }.preferredColorScheme(.dark) }
-        if Self.textual.contains(block.type) {
-            base
-        } else {
+        if Self.menuTypes.contains(block.type) {
             base.contextMenu { menuItems }
+        } else {
+            base
         }
     }
 
