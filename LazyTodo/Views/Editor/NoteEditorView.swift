@@ -9,6 +9,7 @@ struct NoteEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
     @Query private var allNotes: [Note]
+    @Query private var allProjects: [Project]
 
     @State private var title = ""
     @State private var blocks: [Block] = []
@@ -248,6 +249,15 @@ struct NoteEditorView: View {
                     Button { note.drawer = nil } label: { Label("未分類", systemImage: "tray") }
                 } label: {
                     chip(note.drawer.displayName, icon: note.drawer.displayIcon, color: note.drawer.tint)
+                }
+                Menu {
+                    ForEach(allProjects.filter { !$0.finished }.sorted { $0.lastActivity > $1.lastActivity }) { p in
+                        Button { note.project = p } label: { IconLabel(title: p.name, ref: p.icon) }
+                    }
+                    Button { note.project = nil } label: { Label("不放進專案", systemImage: "xmark") }
+                } label: {
+                    chip(note.project?.name ?? "專案", icon: note.project?.icon ?? "sf:folder",
+                         color: note.project == nil ? Theme.secondary : Color.purple)
                 }
                 if let p = parsed {
                     chip(DateText.mdE(p.date), icon: "sf:calendar", color: .orange)

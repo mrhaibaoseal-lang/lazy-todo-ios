@@ -4,7 +4,7 @@ import SwiftData
 /// SwiftData 容器：資料放在 App Group 容器裡（小工具、分享選單讀得到）。
 /// 不能用 CloudKit（FlareStore 憑證沒有這個能力），所以資料只存本機。
 enum Persistence {
-    static let schema = Schema([Drawer.self, Note.self, TodoItem.self, UserTemplate.self])
+    static let schema = Schema([Drawer.self, Note.self, TodoItem.self, UserTemplate.self, Project.self, Milestone.self])
 
     static let shared: ModelContainer = {
         if SharedStore.containerURL != nil {

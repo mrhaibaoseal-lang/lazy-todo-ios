@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 enum NotesMode: String, CaseIterable, Identifiable {
-    case card = "卡片", list = "清單", drawer = "抽屜"
+    case card = "卡片", list = "清單", drawer = "抽屜", project = "專案"
     var id: String { rawValue }
 }
 
@@ -46,12 +46,13 @@ struct NotesView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    if mode != .drawer { chips }
+                    if mode != .drawer && mode != .project { chips }
 
                     switch mode {
                     case .card: wall
                     case .list: list
                     case .drawer: drawerGrid
+                    case .project: ProjectsListView()
                     }
                 }
                 .padding(.horizontal, 18)

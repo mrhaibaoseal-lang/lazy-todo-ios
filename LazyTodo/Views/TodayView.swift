@@ -9,6 +9,7 @@ struct TodayView: View {
     @Query(sort: \TodoItem.createdAt) private var todos: [TodoItem]
     @Query(sort: \Note.createdAt, order: .reverse) private var notes: [Note]
     @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
+    @Query(sort: \Project.createdAt, order: .reverse) private var projects: [Project]
 
     @State private var selectedDay = Calendar.current.startOfDay(for: Date())
     @State private var input = ""
@@ -44,6 +45,8 @@ struct TodayView: View {
                     if let toast { toastView(toast) }
                     weekStrip
                     todoSection
+                    projectDaySection
+                    activeProjectsRow
                     discoverSection
                     drawerSection
                 }
@@ -230,7 +233,7 @@ struct TodayView: View {
                 let count = todos.filter { t in
                     guard let d = t.dueDate, !t.isDone else { return false }
                     return cal.isDate(d, inSameDayAs: day)
-                }.count
+                }.count + dayMilestones(day).count + dayDeadlines(day).count
                 Button {
                     selectedDay = day
                 } label: {
@@ -315,6 +318,91 @@ struct TodayView: View {
                                 try? context.save()
                                 WidgetSync.refresh(context)
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 專案：當天的里程碑、期限，與進行中的專案
+
+    private func dayMilestones(_ day: Date) -> [Milestone] {
+        projects.filter { !$0.finished }.flatMap { $0.milestones }
+            .filter { !$0.done && cal.isDate($0.date, inSameDayAs: day) }
+            .sorted { $0.date < $1.date }
+    }
+
+    private func dayDeadlines(_ day: Date) -> [Project] {
+        projects.filter { p in
+            guard !p.finished, let d = p.deadline else { return false }
+            return cal.isDate(d, inSameDayAs: day)
+        }
+    }
+
+    @ViewBuilder private var projectDaySection: some View {
+        let ms = dayMilestones(selectedDay)
+        let dls = dayDeadlines(selectedDay)
+        if !ms.isEmpty || !dls.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("專案").font(.title3.weight(.bold)).foregroundStyle(.white)
+                ForEach(dls) { p in
+                    NavigationLink { ProjectDetailView(project: p) } label: {
+                        HStack(spacing: 12) {
+                            IconView(ref: p.icon, size: 34)
+                            Text("\(p.name) \(p.deadlineLabel)").font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Image(systemName: "flag.fill").foregroundStyle(.orange)
+                        }
+                        .padding(14)
+                        .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+                ForEach(ms) { m in
+                    if let p = m.project {
+                        NavigationLink { ProjectDetailView(project: p) } label: {
+                            HStack(spacing: 12) {
+                                IconView(ref: m.icon, size: 34)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(m.title).font(.subheadline.weight(.semibold))
+                                    Text(p.name + (m.tentative ? "・暫訂" : "")).font(.caption).foregroundStyle(Theme.secondary)
+                                }
+                                Spacer()
+                            }
+                            .padding(14)
+                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var activeProjectsRow: some View {
+        let active = projects.filter { !$0.finished }
+        if !active.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("進行中的專案").font(.title3.weight(.bold)).foregroundStyle(.white)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(active) { p in
+                            NavigationLink { ProjectDetailView(project: p) } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    IconView(ref: p.icon, size: 36)
+                                    Text(p.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                    ProgressView(value: p.progress).tint(Theme.accent)
+                                    if let d = p.daysToDeadline {
+                                        Text(d >= 0 ? "還有 \(d) 天" : "已過 \(-d) 天")
+                                            .font(.caption).foregroundStyle(d <= 7 ? Color.orange : Theme.secondary)
+                                    }
+                                }
+                                .frame(width: 150, alignment: .leading)
+                                .padding(14)
+                                .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }

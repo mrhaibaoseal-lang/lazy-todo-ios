@@ -120,6 +120,25 @@ struct NoteTemplate: Identifiable {
                      drawerNames: ["拍片"], isScript: true) {
             [Block(.scene)]
         },
+        NoteTemplate(id: "storyboard", name: "分鏡", icon: "emoji:film_frames", summary: "一格一格畫出來，標鏡頭大小",
+                     drawerNames: ["拍片"]) {
+            var b = Block(.storyboard)
+            b.frames = (0..<3).map { _ in StoryFrame() }
+            return [b]
+        },
+        NoteTemplate(id: "meeting", name: "會議記錄", icon: "emoji:briefcase", summary: "日期與參加者、討論、決議、待辦",
+                     drawerNames: []) {
+            [Block(.h2, text: "日期與參加者"), Block(.text),
+             Block(.h2, text: "討論"), Block(.bullet), Block(.bullet),
+             Block(.h2, text: "決議"), Block(.text),
+             Block(.h2, text: "待辦"), Block(.todo)]
+        },
+        NoteTemplate(id: "exam", name: "考試筆記", icon: "emoji:pencil", summary: "範圍、重點、待複習",
+                     drawerNames: ["期限"]) {
+            [Block(.h2, text: "考試範圍"), Block(.text),
+             Block(.h2, text: "重點"), Block(.bullet), Block(.bullet),
+             Block(.h2, text: "待複習"), Block(.todo), Block(.todo)]
+        },
         NoteTemplate(id: "class", name: "課堂筆記", icon: "emoji:books", summary: "科目、日期、重點、考試範圍",
                      drawerNames: ["期限"]) {
             [Block(.h2, text: "科目"), Block(.text),
@@ -177,4 +196,17 @@ struct StoryFrame: Codable, Identifiable, Equatable {
 
 enum ShotSize {
     static let all = ["大遠景", "遠景", "全景", "中景", "近景", "特寫", "大特寫"]
+}
+
+extension NoteTemplate {
+    /// 依 id 找範本：內建的，或使用者自己存的（id 以 u- 開頭）。
+    static func resolve(_ id: String?, user: [UserTemplate]) -> NoteTemplate? {
+        guard let id else { return nil }
+        if let t = all.first(where: { $0.id == id }) { return t }
+        guard id.hasPrefix("u-"), let u = user.first(where: { "u-\($0.id.uuidString)" == id }) else { return nil }
+        return NoteTemplate(id: id, name: u.name, icon: u.icon, summary: u.summary,
+                            drawerNames: u.drawerName.map { [$0] } ?? [], isScript: u.isScript, isUser: true) {
+            u.blocks.map { $0.fresh() }
+        }
+    }
 }
