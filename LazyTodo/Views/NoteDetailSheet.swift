@@ -8,7 +8,9 @@ struct NoteDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
-    @Query private var allNotes: [Note]
+    @State private var refs: [Note] = []
+    @State private var shareURL: URL?
+    @State private var sharePhotos: [URL] = []
 
     @State private var confirmDelete = false
     @State private var editing = false
@@ -16,7 +18,10 @@ struct NoteDetailSheet: View {
     private var isPlace: Bool { note.drawer?.name.contains("想去") ?? false }
 
     var body: some View {
-        if note.kindRaw == "pdf" {
+        if note.isGone {
+            // 這則筆記已經被刪掉（例如在編輯器裡刪除）：不再讀它，直接關掉，避免閃退
+            Color.clear.onAppear { dismiss() }
+        } else if note.kindRaw == "pdf" {
             PDFViewerScreen(note: note)
         } else {
             regularBody
@@ -98,12 +103,24 @@ struct NoteDetailSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .confirmationDialog("確定刪除這則筆記？", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("刪除", role: .destructive) {
-                    note.removeUnusedPhotos(in: context)
-                    context.delete(note)
-                    try? context.save()
+                    let n = note, ctx = context
                     dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        guard !n.isGone else { return }
+                        n.removeUnusedPhotos(in: ctx)
+                        ctx.delete(n)
+                        try? ctx.save()
+                    }
                 }
             }
+        }
+        .onAppear {
+            refs = ReferenceIndex.referencing(note, in: (try? context.fetch(FetchDescriptor<Note>())) ?? [])
+        }
+        .onDisappear { if !note.isGone { try? context.save() } }
+        .sheet(item: $shareURL) { ActivityView(items: [$0]) }
+        .sheet(isPresented: Binding(get: { !sharePhotos.isEmpty }, set: { if !$0 { sharePhotos = [] } })) {
+            ActivityView(items: sharePhotos)
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -112,7 +129,6 @@ struct NoteDetailSheet: View {
 
     @ViewBuilder
     private var referencedBy: some View {
-        let refs = ReferenceIndex.referencing(note, in: allNotes)
         if !refs.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text("被這些筆記引用").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
@@ -170,7 +186,14 @@ struct NoteDetailSheet: View {
                     if let u = note.url { openURL(u) }
                 }
             }
-            ShareLink(item: shareText) {
+            Menu {
+                Button { shareURL = NoteExport.pdf(note) } label: { Label("PDF（含圖片、機位圖）", systemImage: "doc.richtext") }
+                ShareLink(item: shareText) { Label("只要文字", systemImage: "text.alignleft") }
+                let photos = note.allPhotoNames.compactMap { PhotoStore.fileURL($0) }
+                if !photos.isEmpty {
+                    Button { shareURL = nil; sharePhotos = photos } label: { Label("只要圖片（\(photos.count) 張）", systemImage: "photo.on.rectangle") }
+                }
+            } label: {
                 actionLabel("分享", "square.and.arrow.up", active: false)
             }
             .buttonStyle(.plain)

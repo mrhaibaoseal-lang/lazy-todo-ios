@@ -38,6 +38,7 @@ struct ProjectDetailView: View {
             bottomBar
         }
         .background(Theme.bg.ignoresSafeArea())
+        .onAppear(perform: fixMisfiledNotes)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -321,7 +322,9 @@ struct ProjectDetailView: View {
         let notes = project.notes.filter { !$0.archived }.sorted { $0.updatedAt > $1.updatedAt }
         return VStack(alignment: .leading, spacing: 16) {
             ForEach(Array(titles.enumerated()), id: \.offset) { idx, title in
-                let group = notes.filter { ProjectOps.section(for: $0, kind: kind) == idx }
+                let all = notes.filter { ProjectOps.section(for: $0, kind: kind) == idx }
+                // 這區已經有 PDF（例如上傳的劇本、分鏡），就不再顯示空白的同類卡片
+                let group = all.contains { $0.kindRaw == "pdf" } ? all.filter { !$0.isEmptyPlaceholder } : all
                 if !group.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(title).font(.title3.weight(.bold))
@@ -380,6 +383,17 @@ struct ProjectDetailView: View {
         .padding(8)
         .background(.ultraThinMaterial, in: Capsule())
         .padding(.bottom, 10)
+    }
+
+    /// 修正舊資料：拍片專案裡被誤分到「想去想吃」的筆記（例如器材單）搬回「拍片」。
+    private func fixMisfiledNotes() {
+        guard project.kind == .film, let film = drawers.first(where: { $0.name == "拍片" }) else { return }
+        var changed = false
+        for n in project.notes where n.drawer?.name == "想去想吃" {
+            n.drawer = film
+            changed = true
+        }
+        if changed { try? context.save() }
     }
 
     private func newNote(template: NoteTemplate) {

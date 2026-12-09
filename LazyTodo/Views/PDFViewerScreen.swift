@@ -149,10 +149,14 @@ struct PDFViewerScreen: View {
             }
             .confirmationDialog("刪除這份 PDF？", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("刪除", role: .destructive) {
-                    if let n = note.pdfFileName { PDFStore.delete(n) }
-                    context.delete(note)
-                    try? context.save()
+                    let n = note, ctx = context
                     dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        guard !n.isGone else { return }
+                        if let f = n.pdfFileName { PDFStore.delete(f) }
+                        ctx.delete(n)
+                        try? ctx.save()
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) { infoBar }

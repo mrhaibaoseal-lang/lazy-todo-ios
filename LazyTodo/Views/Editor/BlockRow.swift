@@ -13,7 +13,10 @@ struct BlockRow: View {
     var onRecognize: () -> Void = {}
     @State private var showIconPicker = false
     @Environment(\.modelContext) private var context
-    @Query private var allProjects: [Project]
+    // 不在每一行各掛一個 @Query（每打一字就全部重查，會卡）；要用時才查
+    private func project(_ id: UUID) -> Project? {
+        (try? context.fetch(FetchDescriptor<Project>(predicate: #Predicate { $0.id == id })))?.first
+    }
     @State private var openProject: Project?
 
     var body: some View {
@@ -31,8 +34,8 @@ struct BlockRow: View {
                     Button("提示框") { onChangeType(.callout) }
                 }
                 if [.todo, .bullet, .text].contains(block.type), !block.text.isEmpty {
-                    if let pid = block.projectID, let p = allProjects.first(where: { $0.id == pid }) {
-                        Button { openProject = p } label: { Label("打開專案", systemImage: "folder") }
+                    if let pid = block.projectID {
+                        Button { openProject = project(pid) } label: { Label("打開專案", systemImage: "folder") }
                     } else {
                         Button {
                             openProject = ProjectOps.convert(block: &block, context: context)
@@ -76,8 +79,8 @@ struct BlockRow: View {
                 .buttonStyle(.plain)
                 field("待辦", color: block.checked ? Theme.tertiary : .white)
                     .strikethrough(block.checked)
-                if let pid = block.projectID, let proj = allProjects.first(where: { $0.id == pid }) {
-                    Button { openProject = proj } label: {
+                if let pid = block.projectID {
+                    Button { openProject = project(pid) } label: {
                         Image(systemName: "folder.fill").foregroundStyle(Color.purple)
                     }
                     .buttonStyle(.plain)

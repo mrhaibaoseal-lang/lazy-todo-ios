@@ -81,6 +81,23 @@ extension Note {
 
     var hasBlocks: Bool { blocksData != nil }
 
+    /// 只有標題、內容還是空的範本（例如日期表「開始寫」先建好的劇本／分鏡）。
+    var isEmptyPlaceholder: Bool {
+        guard kindRaw == "text", photoFileNames.isEmpty, coverPhoto == nil else { return false }
+        let bs = blocksOrLegacy
+        if !bs.plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // 只剩範本自帶的標題也算空
+            let real = bs.filter { ![.h1, .h2].contains($0.type) && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+            if !real.isEmpty { return false }
+        }
+        return !bs.contains { b in
+            b.photo != nil
+            || !(b.plan?.items.isEmpty ?? true) || !(b.plan?.strokes.isEmpty ?? true)
+            || (b.frames ?? []).contains { !$0.plan.items.isEmpty || !$0.plan.strokes.isEmpty || !$0.caption.isEmpty }
+            || !b.children.isEmpty || b.refID != nil || !b.rows.flatMap { $0 }.allSatisfy { $0.isEmpty }
+        }
+    }
+
     /// 沒有區塊的舊筆記，把內文轉成文字區塊。
     var blocksOrLegacy: [Block] {
         if hasBlocks { return blocks }

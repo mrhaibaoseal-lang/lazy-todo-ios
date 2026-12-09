@@ -26,11 +26,11 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                 header()
 
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach($blocks) { $block in
-                        let id = block.id
+                    // 用 id 查找綁定（不用 ForEach($blocks)），刪除／合併區塊時才不會索引超出範圍閃退
+                    ForEach(blocks.map(\.id), id: \.self) { id in
                         HStack(alignment: .top, spacing: 6) {
                             BlockRow(
-                                block: $block,
+                                block: blockBinding(id),
                                 text: textBinding(id),
                                 focus: $focus,
                                 allowSubpage: allowSubpage,
@@ -179,6 +179,13 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
 
     private func index(_ id: UUID) -> Int? { blocks.firstIndex { $0.id == id } }
 
+    private func blockBinding(_ id: UUID) -> Binding<Block> {
+        Binding(
+            get: { blocks.first { $0.id == id } ?? Block() },
+            set: { nb in if let i = index(id) { blocks[i] = nb } }
+        )
+    }
+
     private func textBinding(_ id: UUID) -> Binding<String> {
         Binding(
             get: { blocks.first { $0.id == id }?.text ?? "" },
@@ -286,6 +293,10 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     }
 
     private func delete(_ id: UUID) {
+        // 先把游標移到上一行，鍵盤才不會收起又彈出
+        if focus == id, let i = index(id) {
+            focus = i > 0 ? blocks[i - 1].id : (blocks.count > 1 ? blocks[1].id : nil)
+        }
         blocks.removeAll { $0.id == id }
         if blocks.isEmpty { blocks = [Block(isScript ? .scene : .text)] }
     }
