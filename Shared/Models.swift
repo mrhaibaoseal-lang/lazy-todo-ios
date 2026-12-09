@@ -165,6 +165,8 @@ final class Project {
     var sourceMilestoneID: UUID? = nil  // 由哪個里程碑轉來
     var sourceBlockID: UUID? = nil      // 由哪一行清單轉來
     var createdAt: Date = Date()
+    var budget: Int? = nil              // 專案預算（新台幣元）
+    var members: [String] = []          // 分帳的人（不含「我」；空＝只有我）
 
     @Relationship(deleteRule: .nullify, inverse: \Note.project)
     var notes: [Note] = []

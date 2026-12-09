@@ -27,6 +27,12 @@ struct Block: Codable, Identifiable, Equatable {
     var bold: Bool? = nil             // 粗體
     var colorKey: String? = nil       // 文字顏色（DrawerColor）
     var highlight: Bool? = nil        // 螢光底
+    // 購物清單／記帳（都是選填，舊資料照讀）
+    var price: Int? = nil             // 單價（新台幣元）
+    var qty: Int? = nil               // 數量
+    var expenseID: UUID? = nil        // 勾掉後記的那筆支出
+    var categoryKey: String? = nil    // 支出分類（ExpenseCategory）
+    var gear: GearInfo? = nil         // 器材單一行（.gear 區塊）
 
     init(_ type: BlockType = .text, text: String = "") {
         self.type = type
@@ -38,6 +44,13 @@ struct Block: Codable, Identifiable, Equatable {
         var b = self
         b.id = UUID()
         b.children = children.map { $0.fresh() }
+        // 複製出來的那行還沒買／還沒借，不連到原本的支出、待辦
+        b.expenseID = nil
+        if var g = b.gear {
+            g.expenseID = nil; g.depositExpenseID = nil; g.todoID = nil
+            g.status = "need"; g.returned = false
+            b.gear = g
+        }
         return b
     }
 }
