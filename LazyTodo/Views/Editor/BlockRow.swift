@@ -52,10 +52,16 @@ struct BlockRow: View {
     }
 
     private func field(_ prompt: String, font: Font = .body, color: Color = .white) -> some View {
-        TextField(prompt, text: text, axis: .vertical)
-            .font(font)
-            .foregroundStyle(color)
-            .focused(focus, equals: block.id)
+        // 文字前面藏了一個看不見的字元（偵測行首刪除鍵用），所以提示字自己畫
+        ZStack(alignment: .topLeading) {
+            if block.text.isEmpty {
+                Text(prompt).font(font).foregroundStyle(Theme.tertiary).allowsHitTesting(false)
+            }
+            TextField("", text: text, axis: .vertical)
+                .font(font)
+                .foregroundStyle(color)
+                .focused(focus, equals: block.id)
+        }
     }
 
     @ViewBuilder

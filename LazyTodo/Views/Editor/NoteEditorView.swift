@@ -238,9 +238,14 @@ struct NoteEditorView: View {
         }
     }
 
+    /// 沒設封面就不畫那塊大色塊，只留一排按鈕，標題直接頂上去。
+    private var hasCover: Bool { note.coverStyle != nil || note.coverColorKey != nil }
+
     private var cover: some View {
-        coverBackground
-        .frame(height: 130)
+        Group {
+            if hasCover { coverBackground } else { Color.clear }
+        }
+        .frame(height: hasCover ? 130 : 54)
         .overlay(alignment: .topLeading) {
             glassButton("chevron.left") { dismiss() }.padding(12)
         }
@@ -254,7 +259,8 @@ struct NoteEditorView: View {
                         Button("跟著抽屜") { note.coverColorKey = nil }
                     }
                     Menu("封面樣式") {
-                        Button { note.coverStyle = nil } label: { Label("純色", systemImage: "square.fill") }
+                        Button { note.coverStyle = nil; note.coverColorKey = nil } label: { Label("不要封面", systemImage: "rectangle.slash") }
+                        Button { note.coverStyle = "color" } label: { Label("純色", systemImage: "square.fill") }
                         Button { note.coverStyle = "icon" } label: { Label("大張圖示", systemImage: "face.smiling") }
                         Button { coverPhotoPicker = true } label: { Label("照片…", systemImage: "photo") }
                     }

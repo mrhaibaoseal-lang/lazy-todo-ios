@@ -144,6 +144,12 @@ struct NoteTemplate: Identifiable {
             b.frames = (0..<3).map { _ in StoryFrame() }
             return [b]
         },
+        NoteTemplate(id: "camera", name: "機位圖", icon: "emoji:movie_camera", summary: "畫攝影機、演員、燈的位置與運鏡",
+                     drawerNames: ["拍片"]) {
+            var b = Block(.cameraPlan)
+            b.plan = CameraPlan()
+            return [Block(.h2, text: "場景"), Block(.text), b, Block(.h2, text: "備註"), Block(.text)]
+        },
         NoteTemplate(id: "meeting", name: "會議記錄", icon: "emoji:briefcase", summary: "日期與參加者、討論、決議、待辦",
                      drawerNames: []) {
             [Block(.h2, text: "日期與參加者"), Block(.text),

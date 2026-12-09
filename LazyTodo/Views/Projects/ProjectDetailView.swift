@@ -20,6 +20,8 @@ struct ProjectDetailView: View {
     @State private var showPDFImporter = false
     @State private var importError: String?
     @State private var importing = false
+    @State private var editingMilestone: Milestone?
+    @State private var addingMilestone = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -33,7 +35,7 @@ struct ProjectDetailView: View {
                     noteSections
                 }
                 .padding(.horizontal, 18)
-                .padding(.bottom, 120)
+                .padding(.bottom, 160)   // 底部按鈕列不要擋到最後的內容
             }
             bottomBar
         }
@@ -87,6 +89,8 @@ struct ProjectDetailView: View {
         .sheet(isPresented: $showEdit) { NewProjectSheet(project: project) }
         .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
         .sheet(item: $viewingNote) { NoteDetailSheet(note: $0) }
+        .sheet(item: $editingMilestone) { MilestoneEditSheet(project: project, milestone: $0) }
+        .sheet(isPresented: $addingMilestone) { MilestoneEditSheet(project: project, milestone: nil) }
         .confirmationDialog("刪除這個專案？裡面的筆記會保留。", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("刪除專案", role: .destructive) {
                 context.delete(project)
@@ -182,7 +186,16 @@ struct ProjectDetailView: View {
 
     private var timeline: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("日期表").font(.title3.weight(.bold))
+            HStack {
+                Text("日期表").font(.title3.weight(.bold))
+                Spacer()
+                Button { addingMilestone = true } label: {
+                    Label("新增", systemImage: "plus").font(.subheadline.weight(.semibold))
+                }
+            }
+            if !project.milestones.isEmpty {
+                Text("點一下可改名稱、日期；依日期自動排序").font(.caption).foregroundStyle(Theme.tertiary)
+            }
             if project.milestones.isEmpty {
                 Button { showPaste = true } label: {
                     VStack(spacing: 8) {
@@ -272,17 +285,26 @@ struct ProjectDetailView: View {
         if let sub {
             NavigationLink { ProjectDetailView(project: sub) } label: { inner }.buttonStyle(.plain)
         } else {
-            inner.contextMenu {
-                Button {
-                    _ = ProjectOps.convert(m, context: context)
-                } label: { Label("轉成專案", systemImage: "folder.badge.plus") }
-            }
+            inner
+                .contentShape(Rectangle())
+                .onTapGesture { editingMilestone = m }
+                .contextMenu {
+                    Button { editingMilestone = m } label: { Label("編輯", systemImage: "pencil") }
+                    Button {
+                        _ = ProjectOps.convert(m, context: context)
+                    } label: { Label("轉成專案", systemImage: "folder.badge.plus") }
+                    Button(role: .destructive) {
+                        context.delete(m)
+                        try? context.save()
+                        Task { await ReviewScheduler.reschedule(context) }
+                    } label: { Label("刪除", systemImage: "trash") }
+                }
         }
     }
 
     /// PDF 用檢視器開，其他筆記用編輯器開。
     private func open(_ n: Note) {
-        if n.kindRaw == "pdf" || n.kindRaw == "url" || n.kindRaw == "photo" { viewingNote = n } else { editingNote = n }
+        if n.kindRaw == "pdf" || n.kindRaw == "url" { viewingNote = n } else { editingNote = n }
     }
 
     @ViewBuilder private func noteMenu(_ n: Note) -> some View {

@@ -11,6 +11,8 @@ struct NotesView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Note.createdAt, order: .reverse) private var notes: [Note]
     @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
+    @Query private var projects: [Project]
+    @State private var shareURL: URL?
 
     @State private var mode: NotesMode = .card
     @State private var filterDrawerID: UUID?
@@ -23,13 +25,17 @@ struct NotesView: View {
     @State private var showPDFImporter = false
     @State private var importing = false
     @State private var importError: String?
+    @State private var selecting = false
+    @State private var selected: Set<UUID> = []
+    @State private var confirmBulkDelete = false
+    @State private var newCamera = false
 
     private var sources: [String] {
         Array(Set(notes.filter { !$0.archived }.compactMap { $0.sourceSlug })).sorted()
     }
 
     private var filtered: [Note] {
-        notes.filter { n in
+        let base = notes.filter { n in
             if n.archived { return false }
             if let s = filterSource, n.sourceSlug != s { return false }
             if let id = filterDrawerID, n.drawer?.id != id { return false }
@@ -38,6 +44,97 @@ struct NotesView: View {
             return n.text.localizedCaseInsensitiveContains(q)
                 || (n.linkTitle ?? "").localizedCaseInsensitiveContains(q)
         }
+        return base.filter { $0.pinned } + base.filter { !$0.pinned }
+    }
+
+    /// 網址、PDF 用半張卡／檢視器開；其他筆記直接進編輯器。
+    private func open(_ n: Note) {
+        if selecting {
+            if selected.contains(n.id) { selected.remove(n.id) } else { selected.insert(n.id) }
+        } else if n.kindRaw == "url" || n.kindRaw == "pdf" {
+            detailNote = n
+        } else {
+            editingNote = n
+        }
+    }
+
+    private func noteButton<L: View>(_ n: Note, @ViewBuilder label: () -> L) -> some View {
+        Button { open(n) } label: {
+            label()
+                .overlay(alignment: .topTrailing) {
+                    if selecting {
+                        Image(systemName: selected.contains(n.id) ? "checkmark.circle.fill" : "circle")
+                            .font(.title2)
+                            .foregroundStyle(selected.contains(n.id) ? Color.orange : .white.opacity(0.7))
+                            .padding(8)
+                    } else if n.pinned {
+                        Image(systemName: "pin.fill").font(.caption).foregroundStyle(.orange).padding(10)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .contextMenu { if !selecting { noteMenu(n) } }
+    }
+
+    @ViewBuilder private func noteMenu(_ n: Note) -> some View {
+        Button { editingNote = n } label: { Label("編輯", systemImage: "pencil") }
+        Button { n.pinned.toggle(); try? context.save() } label: {
+            Label(n.pinned ? "取消置頂" : "置頂", systemImage: n.pinned ? "pin.slash" : "pin")
+        }
+        Menu {
+            ForEach(drawers) { d in Button(d.name) { n.drawer = d; try? context.save() } }
+            Button("未分類") { n.drawer = nil; try? context.save() }
+        } label: { Label("移到抽屜", systemImage: "tray.and.arrow.down") }
+        Menu {
+            ForEach(projects.filter { !$0.finished }) { p in Button(p.name) { n.project = p; try? context.save() } }
+            Button("不放進專案") { n.project = nil; try? context.save() }
+        } label: { Label("放進專案", systemImage: "folder") }
+        Button {
+            if let u = NoteExport.pdf(n) { shareURL = u }
+        } label: { Label("分享 PDF", systemImage: "square.and.arrow.up") }
+        Button { n.archived = true; try? context.save() } label: { Label("收起來", systemImage: "archivebox") }
+        Button { selecting = true; selected = [n.id] } label: { Label("選取多則", systemImage: "checkmark.circle.badge.plus") }
+        Button(role: .destructive) { deleteNotes([n]) } label: { Label("刪除", systemImage: "trash") }
+    }
+
+    private func deleteNotes(_ ns: [Note]) {
+        for n in ns {
+            n.removeUnusedPhotos(in: context)
+            if n.kindRaw == "pdf", let f = n.pdfFileName { PDFStore.delete(f) }
+            context.delete(n)
+        }
+        try? context.save()
+    }
+
+    private var selectedNotes: [Note] { notes.filter { selected.contains($0.id) } }
+
+    private func endSelecting() { selecting = false; selected = [] }
+
+    private var selectionBar: some View {
+        HStack(spacing: 4) {
+            Text("已選 \(selected.count)").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary).padding(.leading, 10)
+            Spacer()
+            Menu {
+                ForEach(drawers) { d in Button(d.name) { selectedNotes.forEach { $0.drawer = d }; try? context.save(); endSelecting() } }
+            } label: { barIcon("tray.and.arrow.down") }
+            Menu {
+                ForEach(projects.filter { !$0.finished }) { p in Button(p.name) { selectedNotes.forEach { $0.project = p }; try? context.save(); endSelecting() } }
+                Button("不放進專案") { selectedNotes.forEach { $0.project = nil }; try? context.save(); endSelecting() }
+            } label: { barIcon("folder") }
+            Button { selectedNotes.forEach { $0.pinned = true }; try? context.save(); endSelecting() } label: { barIcon("pin") }
+            Button { selectedNotes.forEach { $0.archived = true }; try? context.save(); endSelecting() } label: { barIcon("archivebox") }
+            Button { confirmBulkDelete = true } label: { barIcon("trash", color: .red) }
+        }
+        .disabled(selected.isEmpty)
+        .padding(.horizontal, 8)
+        .frame(height: 52)
+        .glass(Capsule())
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+
+    private func barIcon(_ name: String, color: Color = .white) -> some View {
+        Image(systemName: name).font(.system(size: 18, weight: .medium)).foregroundStyle(color).frame(width: 46, height: 44)
     }
 
     var body: some View {
@@ -69,8 +166,13 @@ struct NotesView: View {
                     Button { showDrawers = true } label: { Image(systemName: "tray.2") }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button(selecting ? "完成" : "選取") { if selecting { endSelecting() } else { selecting = true } }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button { showNew = true } label: { Label("新增筆記", systemImage: "square.and.pencil") }
+                        Button { newVisual(.cameraPlan) } label: { Label("新增機位圖", systemImage: "camera.viewfinder") }
+                        Button { newVisual(.storyboard) } label: { Label("新增分鏡", systemImage: "rectangle.split.3x1") }
                         Button { showPDFImporter = true } label: { Label("匯入 PDF", systemImage: "doc.badge.plus") }
                     } label: { Image(systemName: "plus.circle.fill") }
                 }
@@ -109,9 +211,29 @@ struct NotesView: View {
             }
         }
         .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
+        .sheet(item: $shareURL) { ActivityView(items: [$0]) }
+        .safeAreaInset(edge: .bottom) { if selecting { selectionBar } }
+        .confirmationDialog("刪除 \(selected.count) 則筆記？", isPresented: $confirmBulkDelete, titleVisibility: .visible) {
+            Button("刪除", role: .destructive) { deleteNotes(selectedNotes); endSelecting() }
+        }
         .sheet(isPresented: $showDrawers) {
             NavigationStack { DrawerManagerView() }
         }
+    }
+
+    /// 直接新增一則只有機位圖（或分鏡）的筆記，放「拍片」抽屜。
+    private func newVisual(_ type: BlockType) {
+        var b = Block(type)
+        if type == .cameraPlan { b.plan = CameraPlan() }
+        if type == .storyboard { b.frames = (0..<3).map { _ in StoryFrame() } }
+        let title = type == .cameraPlan ? "機位圖" : "分鏡"
+        let note = Note(text: title)
+        context.insert(note)
+        note.blocks = [b, Block(.text)]
+        note.drawer = drawers.first { $0.name == "拍片" }
+        note.iconName = type == .cameraPlan ? "emoji:movie_camera" : "emoji:film_frames"
+        try? context.save()
+        editingNote = note
     }
 
     // MARK: 篩選膠囊
@@ -177,8 +299,7 @@ struct NotesView: View {
     private func column(_ items: [Note]) -> some View {
         LazyVStack(spacing: 12) {
             ForEach(items) { note in
-                Button { detailNote = note } label: { NoteCard(note: note) }
-                    .buttonStyle(.plain)
+                noteButton(note) { NoteCard(note: note) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
@@ -198,8 +319,7 @@ struct NotesView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(key).font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
                                 ForEach(rows) { note in
-                                    Button { detailNote = note } label: { listRow(note) }
-                                        .buttonStyle(.plain)
+                                    noteButton(note) { listRow(note) }
                                 }
                             }
                         }
@@ -255,6 +375,11 @@ struct NotesView: View {
 struct DrawerDetailView: View {
     let drawer: Drawer
     @State private var detailNote: Note?
+    @State private var editingNote: Note?
+
+    private func open(_ n: Note) {
+        if n.kindRaw == "url" || n.kindRaw == "pdf" { detailNote = n } else { editingNote = n }
+    }
 
     private var sortedNotes: [Note] {
         drawer.notes.filter { !$0.archived }.sorted { $0.createdAt > $1.createdAt }
@@ -277,7 +402,7 @@ struct DrawerDetailView: View {
                 }
 
                 Button {
-                    detailNote = drawer.notes.randomElement()
+                    if let n = drawer.notes.randomElement() { open(n) }
                 } label: {
                     Label("隨機抽一個", systemImage: "shuffle")
                         .font(.headline)
@@ -291,7 +416,7 @@ struct DrawerDetailView: View {
 
                 VStack(spacing: 10) {
                     ForEach(sortedNotes) { note in
-                        Button { detailNote = note } label: { NoteCard(note: note) }
+                        Button { open(note) } label: { NoteCard(note: note) }
                             .buttonStyle(.plain)
                     }
                 }
@@ -303,5 +428,6 @@ struct DrawerDetailView: View {
         .toolbar(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $detailNote) { NoteDetailSheet(note: $0) }
+        .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
     }
 }
