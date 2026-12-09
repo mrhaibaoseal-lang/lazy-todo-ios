@@ -105,10 +105,15 @@ struct DeleteDrawerSheet: View {
     private func delete() {
         let target = others.first { $0.id == destinationID }
         for n in drawer.notes { n.drawer = target }
-        context.delete(drawer)
         for (i, d) in others.enumerated() { d.sortIndex = i }
         try? context.save()
+        let d = drawer, ctx = context
         dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            guard !d.isGone else { return }
+            ctx.delete(d)
+            try? ctx.save()
+        }
     }
 }
 

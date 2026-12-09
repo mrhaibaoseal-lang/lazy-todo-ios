@@ -52,7 +52,9 @@ enum Capture {
         let isShort = trimmed.count <= 30 && !trimmed.contains("\n")
         let smart: TodoInput.Result = {
             if isShort { return TodoInput.parse(trimmed, now: now) }
-            let p = DateParser.parse(trimmed, now: now)
+            // 長文字只看第一行有沒有日期（內文裡的「明天」多半是在描述事情，不是要排待辦）
+            let firstLine = trimmed.components(separatedBy: .newlines).first ?? trimmed
+            let p = DateParser.parse(firstLine, now: now, requireDay: true)
             return TodoInput.Result(title: trimmed, date: p?.date, hasTime: p?.hasTime ?? false, rule: RepeatRule(), listName: nil, flagged: false)
         }()
         let parsed: ParsedDate? = smart.date.map { ParsedDate(date: $0, hasTime: smart.hasTime) }
@@ -136,7 +138,8 @@ extension Capture {
         note.drawer = drawer ?? DrawerGuesser.guess(text: text, url: nil, drawers: drawers)
 
         var outcome = CaptureOutcome(note: note, todo: nil)
-        if let parsed = DateParser.parse(text) {
+        // 截圖的狀態列時間（例如 4:26）不算；一定要有日期
+        if let parsed = DateParser.parse(text, requireDay: true) {
             let first = text.components(separatedBy: .newlines).first ?? "照片"
             let todo = TodoItem(title: String(first.prefix(40)), dueDate: parsed.date, hasTime: parsed.hasTime)
             todo.sourceNoteID = note.id

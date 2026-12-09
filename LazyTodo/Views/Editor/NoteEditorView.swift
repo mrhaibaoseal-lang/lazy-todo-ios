@@ -8,8 +8,8 @@ struct NoteEditorView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
-    @Query private var allNotes: [Note]
     @Query private var allProjects: [Project]
+    @Query(sort: \UserTemplate.createdAt) private var userTemplates: [UserTemplate]
 
     @State private var title = ""
     @State private var blocks: [Block] = []
@@ -21,9 +21,21 @@ struct NoteEditorView: View {
     @State private var showIconPicker = false
     @State private var coverPhotoPicker = false
     @State private var coverPhotoItem: PhotosPickerItem?
+    @State private var saveTask: Task<Void, Never>?
+    @State private var refs: [Note] = []
+    @State private var parsedDate: Date?
+    @State private var shareURL: URL?
 
 
     var body: some View {
+        if note.isGone {
+            Color.clear.onAppear { dismiss() }
+        } else {
+            editorBody
+        }
+    }
+
+    private var editorBody: some View {
         NavigationStack {
             BlockEditorSurface(blocks: $blocks, isScript: note.isScript, allowSubpage: true, currentNoteID: note.id) {
                 headerView
@@ -46,9 +58,11 @@ struct NoteEditorView: View {
                 coverPhotoItem = nil
             }
         }
-        .onChange(of: blocks) { _, _ in persist() }
-        .onChange(of: title) { _, _ in persist() }
+        // 打字時只改畫面；停 0.5 秒才寫進資料庫（並存備份草稿），不會每個字都重畫整個 App
+        .onChange(of: blocks) { _, _ in scheduleSave() }
+        .onChange(of: title) { _, _ in scheduleSave() }
         .onDisappear { finish() }
+        .sheet(item: $shareURL) { ActivityView(items: [$0]) }
         .alert("存成範本", isPresented: $savingTemplate) {
             TextField("範本名稱", text: $templateName)
             Button("取消", role: .cancel) {}
@@ -56,13 +70,17 @@ struct NoteEditorView: View {
         } message: {
             Text("之後新增筆記時，可以從「我的」範本開始。")
         }
-        .confirmationDialog("確定刪除這則筆記？", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog("刪除這則筆記？（30 天內可在 設定 → 最近刪除 救回）", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("刪除", role: .destructive) {
+                // 先關掉畫面，等後面的畫面不再讀這則筆記，才真的刪（避免讀到已刪資料閃退）
                 deleted = true
-                note.removeUnusedPhotos(in: context)
-                context.delete(note)
-                try? context.save()
+                saveTask?.cancel()
+                DraftBackup.clear(note.id)
+                let n = note, ctx = context
                 dismiss()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    NoteTrash.trash([n], in: ctx)
+                }
             }
         }
     }
@@ -74,7 +92,14 @@ struct NoteEditorView: View {
         loaded = true
         let lines = note.text.components(separatedBy: "\n")
         title = lines.first ?? ""
-        if note.hasBlocks {
+        refs = ReferenceIndex.referencing(note, in: (try? context.fetch(FetchDescriptor<Note>())) ?? [])
+        if let d = DraftBackup.load(note.id), d.savedAt > note.updatedAt.addingTimeInterval(1) {
+            // 上次沒存進資料庫就中斷（例如當機）：用備份草稿救回來
+            title = d.title
+            blocks = d.blocks
+            persist()
+            try? context.save()
+        } else if note.hasBlocks {
             blocks = note.blocks
         } else {
             let rest = lines.dropFirst().map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -88,6 +113,7 @@ struct NoteEditorView: View {
             }
             blocks = photos + rest.map { Block(.text, text: $0) }
         }
+        parsedDate = note.isScript ? nil : DateParser.parse(dateSource, requireDay: true)?.date
     }
 
     private func persist() {
@@ -100,6 +126,41 @@ struct NoteEditorView: View {
         }
         note.text = [title, blocks.plainText].filter { !$0.isEmpty }.joined(separator: "\n")
         note.updatedAt = Date()
+        parsedDate = note.isScript ? nil : DateParser.parse(dateSource, requireDay: true)?.date
+    }
+
+    /// 找日期只看標題和前三行（內文深處的日期多半是在描述事情）。
+    private var dateSource: String {
+        ([title] + blocks.plainText.components(separatedBy: "\n").prefix(3)).joined(separator: "\n")
+    }
+
+    private func scheduleSave() {
+        guard loaded, !deleted else { return }
+        saveTask?.cancel()
+        saveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled, !deleted, !note.isGone else { return }
+            DraftBackup.save(note.id, title: title, blocks: blocks)
+            persist()
+            try? context.save()
+        }
+    }
+
+    /// 換範本：已經寫的內容保留，接在新範本後面。
+    private func applyTemplate(_ t: NoteTemplate) {
+        let kept = blocks.filter { b in
+            switch b.type {
+            case .h1, .h2, .scene: return false
+            case .text, .todo, .bullet, .callout, .action, .character, .dialogue, .transition, .toggle:
+                return !b.text.trimmingCharacters(in: .whitespaces).isEmpty || !b.body.isEmpty
+            default: return true
+            }
+        }
+        var new = t.make()
+        if !kept.isEmpty { new += [Block(.divider)] + kept }
+        note.isScript = t.isScript
+        if t.id != "blank" { note.iconName = t.icon }
+        blocks = new
     }
 
     private func saveAsTemplate() {
@@ -118,22 +179,27 @@ struct NoteEditorView: View {
         try? context.save()
     }
 
+    /// 關閉編輯器：一律存起來，不再刪任何筆記（之前「沒內容就刪」會連帶造成閃退與內容不見）。
     private func finish() {
-        guard !deleted else { return }
+        guard !deleted, !note.isGone else { return }
+        saveTask?.cancel()
+        DraftBackup.save(note.id, title: title, blocks: blocks)
         persist()
-        let empty = note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if empty && note.allPhotoNames.isEmpty {
-            context.delete(note)
-        } else {
-            createTodoIfDated()
+        createTodoIfDated()
+        do {
+            try context.save()
+            DraftBackup.clear(note.id)
+        } catch {
+            // 存失敗就留著備份草稿，下次打開會救回來
         }
-        try? context.save()
         WidgetSync.refresh(context)
     }
 
     /// 內容裡出現日期，自動變待辦（只在離開編輯器時建立，避免打到一半抓錯）。
     private func createTodoIfDated() {
-        guard !note.convertedToTodo, let p = DateParser.parse(note.text) else { return }
+        // 劇本不自動變待辦；只看標題和前三行
+        guard !note.convertedToTodo, !note.isScript,
+              let p = DateParser.parse(dateSource, requireDay: true) else { return }
         let todo = TodoItem(title: String((title.isEmpty ? note.headline : title).prefix(40)), dueDate: p.date, hasTime: p.hasTime)
         todo.sourceNoteID = note.id
         context.insert(todo)
@@ -176,9 +242,14 @@ struct NoteEditorView: View {
         }
     }
 
+    /// 沒設封面就不畫那塊大色塊，只留一排按鈕，標題直接頂上去。
+    private var hasCover: Bool { note.coverStyle != nil || note.coverColorKey != nil }
+
     private var cover: some View {
-        coverBackground
-        .frame(height: 130)
+        Group {
+            if hasCover { coverBackground } else { Color.clear }
+        }
+        .frame(height: hasCover ? 130 : 54)
         .overlay(alignment: .topLeading) {
             glassButton("chevron.left") { dismiss() }.padding(12)
         }
@@ -192,7 +263,8 @@ struct NoteEditorView: View {
                         Button("跟著抽屜") { note.coverColorKey = nil }
                     }
                     Menu("封面樣式") {
-                        Button { note.coverStyle = nil } label: { Label("純色", systemImage: "square.fill") }
+                        Button { note.coverStyle = nil; note.coverColorKey = nil } label: { Label("不要封面", systemImage: "rectangle.slash") }
+                        Button { note.coverStyle = "color" } label: { Label("純色", systemImage: "square.fill") }
                         Button { note.coverStyle = "icon" } label: { Label("大張圖示", systemImage: "face.smiling") }
                         Button { coverPhotoPicker = true } label: { Label("照片…", systemImage: "photo") }
                     }
@@ -200,6 +272,20 @@ struct NoteEditorView: View {
                     if note.iconName != nil {
                         Button { note.iconName = nil } label: { Label("圖示跟著抽屜", systemImage: "arrow.uturn.backward") }
                     }
+                    Menu {
+                        ForEach(NoteTemplate.all) { t in
+                            Button(t.name) { applyTemplate(t) }
+                        }
+                        ForEach(userTemplates) { u in
+                            if let t = NoteTemplate.resolve("u-\(u.id.uuidString)", user: userTemplates) {
+                                Button(u.name) { applyTemplate(t) }
+                            }
+                        }
+                    } label: { Label("換範本（內容保留）", systemImage: "rectangle.2.swap") }
+                    Button {
+                        persist()
+                        shareURL = NoteExport.pdf(note)
+                    } label: { Label("分享（PDF，含圖片）", systemImage: "square.and.arrow.up") }
                     Button {
                         templateName = title
                         savingTemplate = true
@@ -239,7 +325,7 @@ struct NoteEditorView: View {
 
     private var chips: some View {
         let progress = blocks.todoProgress
-        let parsed = DateParser.parse([title, blocks.plainText].joined(separator: "\n"))
+        let parsed = parsedDate.map { (date: $0, hasTime: false) }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 Menu {
@@ -284,7 +370,6 @@ struct NoteEditorView: View {
 
     @ViewBuilder
     private var referencedBy: some View {
-        let refs = ReferenceIndex.referencing(note, in: allNotes)
         if !refs.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("被這些筆記引用").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)

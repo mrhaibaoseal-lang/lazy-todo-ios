@@ -15,7 +15,10 @@ struct TodayView: View {
     @State private var input = ""
     @State private var toast: Toast?
     @State private var detailNote: Note?
+    @State private var detailTodo: TodoItem?
+    @State private var editingNote: Note?
     @State private var showSettings = false
+    @State private var showSearch = false
     @FocusState private var inputFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var photoItems: [PhotosPickerItem] = []
@@ -41,6 +44,14 @@ struct TodayView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
+                    if let w = Persistence.warning {
+                        Label(w, systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.red.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
                     inputBar
                     if clipboardPending { clipboardBanner }
                     if let toast { toastView(toast) }
@@ -62,6 +73,9 @@ struct TodayView: View {
             NoteDetailSheet(note: note)
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $showSearch) { SearchAllView() }
+        .sheet(item: $detailTodo) { TodoDetailSheet(todo: $0) }
+        .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
         .onAppear(perform: checkClipboard)
         .onChange(of: router.quickTick) { _, _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { inputFocused = true }
@@ -94,6 +108,15 @@ struct TodayView: View {
                     .foregroundStyle(.white)
             }
             Spacer()
+            Button { showSearch = true } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 40, height: 40)
+                    .glass(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("搜尋全部")
             Button { showSettings = true } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 18, weight: .semibold))
@@ -334,10 +357,9 @@ struct TodayView: View {
                             TodoCard(todo: todo) {
                                 toggle(todo)
                             } onDelete: {
-                                context.delete(todo)
-                                try? context.save()
-                                WidgetSync.refresh(context)
+                                TodoOps.delete(todo, in: context)
                             }
+                            .onTapGesture { detailTodo = todo }
                         }
                     }
                 }
@@ -453,7 +475,9 @@ struct TodayView: View {
                 Text("今天翻到一則")
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
-                Button { detailNote = pick } label: {
+                Button {
+                    if pick.kindRaw == "url" || pick.kindRaw == "pdf" { detailNote = pick } else { editingNote = pick }
+                } label: {
                     NoteCard(note: pick)
                 }
                 .buttonStyle(.plain)
@@ -516,6 +540,7 @@ struct TodoCard: View {
         .frame(width: 160, height: 120, alignment: .topLeading)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .contextMenu {
+            Button(action: onToggle) { Label(todo.isDone ? "取消完成" : "完成", systemImage: "checkmark.circle") }
             Button(role: .destructive, action: onDelete) { Label("刪除", systemImage: "trash") }
         }
     }

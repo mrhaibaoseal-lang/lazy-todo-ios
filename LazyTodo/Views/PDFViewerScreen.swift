@@ -3,16 +3,38 @@ import SwiftData
 import PDFKit
 import UniformTypeIdentifiers
 
-/// PDFKit 的檢視器：翻頁、縮放、選字。
+/// PDFKit 的檢視器：頁面填滿寬度（之前在畫面排好前就算縮放，頁面會變很小、上下一大片黑邊）。
+final class FitWidthPDFView: PDFView {
+    private var lastWidth: CGFloat = 0
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0, abs(bounds.width - lastWidth) > 1 else { return }
+        lastWidth = bounds.width
+        // 每次寬度改變（第一次顯示、轉向）都重新填滿寬度
+        if let page = currentPage ?? document?.page(at: 0) {
+            let w = page.bounds(for: displayBox).width
+            if w > 0 {
+                let fit = (bounds.width - 8) / w
+                minScaleFactor = fit * 0.5
+                maxScaleFactor = fit * 6
+                scaleFactor = fit
+            }
+        }
+    }
+}
+
 struct PDFKitView: UIViewRepresentable {
     let url: URL
 
     func makeUIView(context: Context) -> PDFView {
-        let v = PDFView()
-        v.autoScales = true
+        let v = FitWidthPDFView()
+        v.autoScales = false
         v.displayMode = .singlePageContinuous
         v.displayDirection = .vertical
-        v.backgroundColor = .black
+        v.displaysPageBreaks = true
+        v.pageBreakMargins = UIEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
+        v.backgroundColor = UIColor(white: 0.12, alpha: 1)
         v.document = PDFDocument(url: url)
         return v
     }
@@ -147,12 +169,13 @@ struct PDFViewerScreen: View {
                     }
                 }
             }
-            .confirmationDialog("刪除這份 PDF？", isPresented: $confirmDelete, titleVisibility: .visible) {
+            .confirmationDialog("刪除這份 PDF？（30 天內可在 設定 → 最近刪除 救回）", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("刪除", role: .destructive) {
-                    if let n = note.pdfFileName { PDFStore.delete(n) }
-                    context.delete(note)
-                    try? context.save()
+                    let n = note, ctx = context
                     dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        NoteTrash.trash([n], in: ctx)
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) { infoBar }

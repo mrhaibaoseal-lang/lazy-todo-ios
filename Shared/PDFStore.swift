@@ -108,7 +108,8 @@ extension Capture {
 
     @MainActor
     private static func addDateTodo(for note: Note, title: String, body: String, in context: ModelContext) -> TodoItem? {
-        guard let parsed = DateParser.parse(body) else { return nil }
+        // 劇本、分鏡內文常有「明天」「週五」：只看檔名／標題
+        guard let parsed = DateParser.parse(title, requireDay: true) else { return nil }
         let todo = TodoItem(title: String(title.prefix(40)), dueDate: parsed.date, hasTime: parsed.hasTime)
         todo.sourceNoteID = note.id
         context.insert(todo)

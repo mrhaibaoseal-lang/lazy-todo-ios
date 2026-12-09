@@ -53,10 +53,20 @@
 - **待辦獨立頁＋整月行事曆（2026-12-09 規劃定案；PR①＝資料＋待辦頁＋詳情＋四分頁已實作，PR②＝整月行事曆）**：規格見 `正式版計畫.md` 最後一節「待辦獨立頁＋整月行事曆」，草稿 https://claude.ai/artifact/5nGW5a13yw8DqkLsmZmjAq 。底部改四分頁（今日／待辦／行事曆／筆記），設定移到今日頁右上角。先做「第一批」；iPhone 行事曆不做。
   - PR① 實作重點：`Shared/TodoModels.swift`（TodoList、RepeatRule、子項目）、`Shared/TodoInput.swift`（每週一／#清單／!）、`LazyTodo/TodoOps.swift`（完成會產生下一次重複、延一天）、`Views/Todos/`。分頁編號改用 `AppRouter.today/todos/calendar/notes`（0/1/2/3）；設定改成今日頁右上角齒輪（sheet）。限制：沒在實機驗證；重複待辦取消完成不會刪掉已產生的下一次；清單只能新增、刪除（長按膠囊），改名顏色的 `TodoListEditSheet(list:)` 已寫好但還沒接入口。建議拆兩個 PR：①資料（TodoItem 新欄位、TodoList、重複、解析）＋待辦頁＋詳情＋四分頁；②行事曆頁。
 
+- **2026-12-10 實機回報後全面修正（PR #13，分支 claude/project-thread-7emne3）**：檢查報告 https://claude.ai/artifact/4cxFKVfkVgx9FRX6g1RLdp
+  - 資料：編輯器停 0.5 秒存檔＋`DraftBackup`（Application Support/Drafts，當機後救回）；關閉不再刪空筆記；刪除改成先關畫面再刪；畫面用 `isGone` 檢查已刪資料。
+  - 效能：不再每字存檔、BlockRow 移除 @Query、引用索引只算一次、PDF 縮圖快取。
+  - 編輯器：區塊用 id 綁定；行首刪除鍵併上一行（文字前藏 U+200B 偵測，提示字自己畫）；貼多行拆成多個區塊；復原／重做；把手點一下出改格式選單；換範本（內容保留）；沒設封面不畫色塊；「機位圖」範本。
+  - 筆記頁：點卡直接進編輯器（網址／PDF 仍用半張卡）；長按選單（置頂、移抽屜／專案、分享 PDF、收起、刪除）；選取多則；＋ 選單可直接新增機位圖／分鏡。Note 新增 `pinned`。
+  - 待辦：輸入框可貼多行一次建多件；長按選單；選取多件（完成／移到今天／移清單／刪除）。
+  - 專案：里程碑可新增／點一下編輯／刪除（`MilestoneEditSheet`，依日期排序，不做拖曳）；有 PDF 的分區隱藏空白卡；拍片專案的筆記放「拍片」抽屜；底部留白。
+  - 分享：`NoteExport` 輸出 PDF（含圖片、機位圖、分鏡）。PDF 檢視器填滿寬度。
+  - 未做：筆記頁整體排版重新設計（要先出草稿）、最近刪除。
+
 ## 電腦版（2026-12-10 規劃定案，尚未開工）
 - 規格：`正式版計畫.md` 最後一節「電腦版（Windows）＋手機電腦同步」；草稿 W1～W10 https://claude.ai/artifact/FDKDHNjYxJCCxtcMMi458w
 - 技術：WinUI 3＋C#（`windows/`，CI windows-latest 打包免安裝 zip）；同步用 Cloudflare Workers＋D1＋R2（`cloud/`），私人同步金鑰；FlareStore 沒有 CloudKit。
-- 下一步：階段 0 雲端＋階段 1 iPhone 同步（同步引擎與衝突處理，建議 Opus）；使用者要先在 Cloudflare 建 API Token 放進 repo Secrets。
+- 下一步：階段 0 雲端＋階段 1 iPhone 同步（同步引擎與衝突處理，建議 Opus）；Cloudflare 資源已備妥（見下），開工時請使用者在 Workers Builds 授權 GitHub。使用者 2026-12-10 說先不要開工，等他開口。
 - 之後階段 2～5 介面開發建議 Sonnet。
 - Cloudflare 現況（2026-12-10）：帳號 ID `b5d8dcd4146ccc7948a310d4b87bfc18`（使用者已有其他 Workers）；已建 D1 `lazytodo`（id `98ad0b22-5621-4a15-bfdc-5be97a886141`）。R2 已開通，bucket `lazytodo-files`（不公開）已建；預算提醒 1 美元＋預設 10 美元，寄使用者 email。
 - 部署方式改成 Cloudflare Workers Builds（Cloudflare 連 GitHub repo，root `cloud/`，push 自動部署），**不用 API Token、不用 GitHub Secrets**；GitHub 授權那一步要使用者自己按。同步金鑰改為第一台裝置呼叫 `/setup` 時由 Worker 產生（D1 存雜湊），手機以 QR code 給電腦，不需要手動設 Worker secret。

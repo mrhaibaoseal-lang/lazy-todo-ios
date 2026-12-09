@@ -21,7 +21,7 @@ struct NoteCard: View {
             }
 
             if note.kindRaw == "pdf" {
-                if let n = note.pdfFileName, let img = PDFStore.thumbnail(n) {
+                if let n = note.pdfFileName, let img = PhotoView.pdfThumb(n) {
                     Image(uiImage: img).resizable().scaledToFit()
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
@@ -107,6 +107,15 @@ struct PhotoView: View {
     var thumb = true
 
     private static let cache = NSCache<NSString, UIImage>()
+
+    /// PDF 第一頁縮圖（有快取，不要每次重畫都讀硬碟）。
+    static func pdfThumb(_ name: String) -> UIImage? {
+        let key = ("p_" + name) as NSString
+        if let c = cache.object(forKey: key) { return c }
+        guard let img = PDFStore.thumbnail(name) else { return nil }
+        cache.setObject(img, forKey: key)
+        return img
+    }
 
     private var image: UIImage? {
         let key = ((thumb ? "t_" : "f_") + name) as NSString

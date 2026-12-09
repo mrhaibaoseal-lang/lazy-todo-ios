@@ -18,7 +18,17 @@ struct TodoDetailSheet: View {
 
     private var cal: Calendar { Calendar.current }
 
+    @State private var deleting = false
+
     var body: some View {
+        if todo.isGone {
+            Color.clear.onAppear { dismiss() }
+        } else {
+            mainBody
+        }
+    }
+
+    private var mainBody: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -48,6 +58,7 @@ struct TodoDetailSheet: View {
     }
 
     private func persist() {
+        guard !deleting, !todo.isGone else { return }
         todo.title = todo.title.trimmingCharacters(in: .whitespacesAndNewlines)
         try? context.save()
         WidgetSync.refresh(context)
@@ -76,8 +87,13 @@ struct TodoDetailSheet: View {
             Spacer()
             Menu {
                 Button(role: .destructive) {
-                    TodoOps.delete(todo, in: context)
+                    // 先關畫面再刪，避免關閉時還去讀已刪掉的待辦而閃退
+                    deleting = true
+                    let t = todo, ctx = context
                     dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                        if !t.isGone { TodoOps.delete(t, in: ctx) }
+                    }
                 } label: { Label("刪除", systemImage: "trash") }
             } label: {
                 Image(systemName: "ellipsis")

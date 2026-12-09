@@ -6,6 +6,9 @@ import SwiftData
 enum Persistence {
     static let schema = Schema([Drawer.self, Note.self, TodoItem.self, UserTemplate.self, Project.self, Milestone.self, TodoList.self])
 
+    /// 沒能打開正常的資料庫時的說明（App 會在今日頁顯示，不會默默換成一個空的資料庫讓人以為資料不見）。
+    nonisolated(unsafe) static var warning: String?
+
     static let shared: ModelContainer = {
         if SharedStore.containerURL != nil {
             let config = ModelConfiguration(
@@ -13,11 +16,18 @@ enum Persistence {
                 groupContainer: .identifier(SharedStore.appGroupID),
                 cloudKitDatabase: .none
             )
-            if let c = try? ModelContainer(for: schema, configurations: [config]) { return c }
+            do {
+                return try ModelContainer(for: schema, configurations: [config])
+            } catch {
+                warning = "資料庫打不開（\(error.localizedDescription)）。原本的資料還在手機裡，請先不要刪 App，把這段截圖給我。"
+            }
+        } else {
+            warning = "這次安裝沒帶到 App Group，資料暫時存在 App 自己的空間，小工具和分享選單讀不到。"
         }
         // App Group 沒帶到時退回 App 自己的沙盒，至少 App 還能用。
         let local = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
         if let c = try? ModelContainer(for: schema, configurations: [local]) { return c }
+        warning = (warning ?? "") + "（目前是暫存模式，關掉 App 資料就會不見）"
         let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         return try! ModelContainer(for: schema, configurations: [memory])
     }()

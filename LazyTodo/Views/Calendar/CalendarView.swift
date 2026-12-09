@@ -14,6 +14,12 @@ struct CalendarView: View {
     @State private var openedProject: Project?
     @State private var openedNote: Note?
     @State private var showAdd = false
+    @State private var mode: Mode = .month
+
+    enum Mode: String, CaseIterable, Identifiable {
+        case month = "月", week = "週", agenda = "清單"
+        var id: String { rawValue }
+    }
 
     private var cal: Calendar {
         var c = Calendar.current
@@ -58,6 +64,7 @@ struct CalendarView: View {
 
     /// 這個月顯示的所有週（每週 7 天）。
     private var weeks: [[Date]] {
+        if mode == .week { return [weekContaining(selected)] }
         guard let range = cal.range(of: .day, in: .month, for: month) else { return [] }
         let firstWeekday = cal.component(.weekday, from: month)
         let lead = (firstWeekday - cal.firstWeekday + 7) % 7
@@ -65,6 +72,19 @@ struct CalendarView: View {
         let total = Int(ceil(Double(lead + range.count) / 7.0)) * 7
         let days = (0..<total).compactMap { cal.date(byAdding: .day, value: $0, to: gridStart) }
         return stride(from: 0, to: days.count, by: 7).map { Array(days[$0..<min($0 + 7, days.count)]) }
+    }
+
+    private func weekContaining(_ d: Date) -> [Date] {
+        let day = cal.startOfDay(for: d)
+        let w = cal.component(.weekday, from: day)
+        let lead = (w - cal.firstWeekday + 7) % 7
+        let start = cal.date(byAdding: .day, value: -lead, to: day) ?? day
+        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    private var monthDays: [Date] {
+        guard let range = cal.range(of: .day, in: .month, for: month) else { return [] }
+        return range.compactMap { cal.date(byAdding: .day, value: $0 - 1, to: month) }
     }
 
     private var spanProjects: [Project] {
@@ -78,9 +98,17 @@ struct CalendarView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header
-                    weekdayHeader
-                    grid
-                    dayList
+                    Picker("檢視", selection: $mode) {
+                        ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    if mode == .agenda {
+                        agenda
+                    } else {
+                        weekdayHeader
+                        grid
+                        dayList
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 32)
@@ -100,7 +128,7 @@ struct CalendarView: View {
                 Text(String(cal.component(.year, from: month)))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.secondary)
-                Text("\(cal.component(.month, from: month)) 月")
+                Text(titleText)
                     .font(.system(size: 38, weight: .bold))
                     .foregroundStyle(.white)
             }
@@ -121,7 +149,24 @@ struct CalendarView: View {
         .padding(.top, 12)
     }
 
+    private var titleText: String {
+        guard mode == .week, let f = weekContaining(selected).first, let l = weekContaining(selected).last else {
+            return "\(cal.component(.month, from: month)) 月"
+        }
+        let fm = cal.component(.month, from: f), lm = cal.component(.month, from: l)
+        let fd = cal.component(.day, from: f), ld = cal.component(.day, from: l)
+        return fm == lm ? "\(fm)月\(fd)–\(ld)日" : "\(fm)/\(fd)–\(lm)/\(ld)"
+    }
+
     private func shift(_ delta: Int) {
+        if mode == .week {
+            guard let d = cal.date(byAdding: .day, value: 7 * delta, to: selected) else { return }
+            withAnimation(.easeInOut(duration: 0.2)) {
+                selected = cal.startOfDay(for: d)
+                month = Self.firstOfMonth(d)
+            }
+            return
+        }
         guard let m = cal.date(byAdding: .month, value: delta, to: month) else { return }
         withAnimation(.easeInOut(duration: 0.2)) {
             month = m
@@ -226,6 +271,33 @@ struct CalendarView: View {
             .opacity(inMonth ? 1 : 0.55)
         }
         .buttonStyle(.plain)
+        // 把下面的待辦／里程碑按住拖到這一天，就改到這天（時間不變）
+        .dropDestination(for: String.self) { items, _ in
+            guard let s = items.first else { return false }
+            return moveItem(s, to: day)
+        }
+    }
+
+    private func moveItem(_ s: String, to day: Date) -> Bool {
+        let parts = s.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let id = UUID(uuidString: parts[1]) else { return false }
+        func shifted(_ d: Date) -> Date {
+            let c = cal.dateComponents([.hour, .minute], from: d)
+            return cal.date(bySettingHour: c.hour ?? 0, minute: c.minute ?? 0, second: 0, of: day) ?? day
+        }
+        if parts[0] == "todo", let t = todos.first(where: { $0.id == id }) {
+            t.dueDate = t.hasTime ? shifted(t.dueDate ?? day) : cal.startOfDay(for: day)
+        } else if parts[0] == "ms", let m = projects.flatMap({ $0.milestones }).first(where: { $0.id == id }) {
+            m.date = m.hasTime ? shifted(m.date) : cal.startOfDay(for: day)
+            ProjectOps.milestoneMoved(m, context: context)
+        } else {
+            return false
+        }
+        try? context.save()
+        selected = cal.startOfDay(for: day)
+        WidgetSync.refresh(context)
+        Task { await ReviewScheduler.reschedule(context) }
+        return true
     }
 
     private func dotColors(_ it: DayItems) -> [Color] {
@@ -295,38 +367,70 @@ struct CalendarView: View {
                     .padding(16)
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             } else {
-                VStack(spacing: 0) {
-                    ForEach(it.milestones) { m in
-                        Button { openedProject = m.project } label: {
-                            eventRow(color: DrawerColor.color(for: m.project?.colorKey), title: m.title,
-                                     detail: "里程碑・\(m.project?.name ?? "")", done: m.done)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    ForEach(it.deadlines) { p in
-                        Button { openedProject = p } label: {
-                            eventRow(color: DrawerColor.color(for: p.colorKey), title: "\(p.name) \(p.deadlineLabel)",
-                                     detail: "專案期限", done: false)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    ForEach(it.todos) { t in
-                        TodoRow(todo: t, showDate: false) {
-                            withAnimation { TodoOps.setDone(t, !t.isDone, in: context) }
-                        }
-                        .padding(.horizontal, 14).padding(.vertical, 6)
-                        .onTapGesture { detailTodo = t }
-                    }
-                    ForEach(it.notes) { n in
-                        Button { openedNote = n } label: {
-                            eventRow(color: .gray, title: n.headline, detail: "筆記", done: false)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                itemsCard(it)
+                Text("按住一項拖到上面的日期，就能改日期").font(.caption2).foregroundStyle(Theme.tertiary)
             }
         }
+    }
+
+    /// 清單檢視：這個月有安排的每一天。
+    @ViewBuilder
+    private var agenda: some View {
+        let days = monthDays.filter { !items(on: $0).isEmpty }
+        if days.isEmpty {
+            Text("這個月沒有安排")
+                .font(.subheadline)
+                .foregroundStyle(Theme.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(days, id: \.self) { day in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(cal.isDateInToday(day) ? "今天 \(DateText.mdE(day))" : DateText.mdE(day))
+                            .font(.headline)
+                            .foregroundStyle(cal.isDateInToday(day) ? Color.orange : .white)
+                        itemsCard(items(on: day))
+                    }
+                }
+            }
+        }
+    }
+
+    private func itemsCard(_ it: DayItems) -> some View {
+        VStack(spacing: 0) {
+            ForEach(it.milestones) { m in
+                Button { openedProject = m.project } label: {
+                    eventRow(color: DrawerColor.color(for: m.project?.colorKey), title: m.title,
+                             detail: "里程碑・\(m.project?.name ?? "")", done: m.done)
+                }
+                .buttonStyle(.plain)
+                .draggable("ms:\(m.id.uuidString)")
+            }
+            ForEach(it.deadlines) { p in
+                Button { openedProject = p } label: {
+                    eventRow(color: DrawerColor.color(for: p.colorKey), title: "\(p.name) \(p.deadlineLabel)",
+                             detail: "專案期限", done: false)
+                }
+                .buttonStyle(.plain)
+            }
+            ForEach(it.todos) { t in
+                TodoRow(todo: t, showDate: false) {
+                    withAnimation { TodoOps.setDone(t, !t.isDone, in: context) }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .onTapGesture { detailTodo = t }
+                .draggable("todo:\(t.id.uuidString)")
+            }
+            ForEach(it.notes) { n in
+                Button { openedNote = n } label: {
+                    eventRow(color: .gray, title: n.headline, detail: "筆記", done: false)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func eventRow(color: Color, title: String, detail: String, done: Bool) -> some View {

@@ -29,17 +29,22 @@ struct TodosView: View {
     }
 
     enum SortMode: String, CaseIterable, Identifiable {
-        case time = "依時間", created = "依建立順序", flagged = "重要優先"
+        case time = "依時間", created = "依建立順序", flagged = "重要優先", manual = "手動（按住拖曳）"
         var id: String { rawValue }
     }
 
     @State private var tile: Tile?
     @State private var selectedList: TodoList?
     @State private var showDone = false
-    @State private var sortMode: SortMode = .time
+    @AppStorage("lazytodo.todoSort") private var sortMode: SortMode = .time
+    @State private var search = ""
     @State private var input = ""
     @State private var detail: TodoItem?
     @State private var showNewList = false
+    @State private var editingList: TodoList?
+    @State private var selecting = false
+    @State private var selected: Set<UUID> = []
+    @State private var confirmBulkDelete = false
     @FocusState private var inputFocused: Bool
 
     private var cal: Calendar { Calendar.current }
@@ -48,8 +53,12 @@ struct TodosView: View {
     // MARK: - 資料
 
     private var scoped: [TodoItem] {
-        guard let l = selectedList else { return todos }
-        return todos.filter { $0.list?.id == l.id }
+        let q = search.trimmingCharacters(in: .whitespaces)
+        let base = q.isEmpty ? todos : todos.filter {
+            $0.title.localizedCaseInsensitiveContains(q) || $0.notes.localizedCaseInsensitiveContains(q)
+        }
+        guard let l = selectedList else { return base }
+        return base.filter { $0.list?.id == l.id }
     }
 
     private var open: [TodoItem] { scoped.filter { !$0.isDone } }
@@ -81,7 +90,21 @@ struct TodosView: View {
                 if $0.isFlagged != $1.isFlagged { return $0.isFlagged }
                 return ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture)
             }
+        case .manual:
+            return items.sorted { ($0.sortIndex, $0.createdAt) < ($1.sortIndex, $1.createdAt) }
         }
+    }
+
+    private func moveHandler(_ items: [TodoItem]) -> (IndexSet, Int) -> Void {
+        { from, to in move(items, from: from, to: to) }
+    }
+
+    /// 手動排序：拖完把這一組重新編號。
+    private func move(_ items: [TodoItem], from: IndexSet, to: Int) {
+        var arr = items
+        arr.move(fromOffsets: from, toOffset: to)
+        for (i, t) in arr.enumerated() { t.sortIndex = i }
+        try? context.save()
     }
 
     private struct TodoGroup: Identifiable {
@@ -127,6 +150,16 @@ struct TodosView: View {
             List {
                 Section {
                     header
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Theme.secondary)
+                        TextField("搜尋待辦", text: $search)
+                        if !search.isEmpty {
+                            Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(10)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     tiles
                     listPills
                 }
@@ -139,6 +172,7 @@ struct TodosView: View {
                         ForEach(g.items) { t in
                             row(t, showDate: g.showDate)
                         }
+                        .onMove(perform: sortMode == .manual && !selecting ? moveHandler(g.items) : nil)
                     } header: {
                         HStack {
                             Text(g.title).font(.headline).foregroundStyle(g.color)
@@ -181,17 +215,46 @@ struct TodosView: View {
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom) { inputBar }
+            .safeAreaInset(edge: .bottom) { if selecting { selectionBar } else { inputBar } }
+            .confirmationDialog("刪除 \(selected.count) 件待辦？", isPresented: $confirmBulkDelete, titleVisibility: .visible) {
+                Button("刪除", role: .destructive) { bulk { TodoOps.delete($0, in: context) }; endSelecting() }
+            }
             .sheet(item: $detail) { TodoDetailSheet(todo: $0) }
             .sheet(isPresented: $showNewList) { TodoListEditSheet(list: nil) }
+            .sheet(item: $editingList) { TodoListEditSheet(list: $0) }
         }
     }
 
     private func row(_ t: TodoItem, showDate: Bool) -> some View {
-        TodoRow(todo: t, showDate: showDate) {
-            withAnimation { TodoOps.setDone(t, !t.isDone, in: context) }
+        HStack(spacing: 10) {
+            if selecting {
+                Image(systemName: selected.contains(t.id) ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected.contains(t.id) ? Color.orange : Theme.tertiary)
+            }
+            TodoRow(todo: t, showDate: showDate) {
+                withAnimation { TodoOps.setDone(t, !t.isDone, in: context) }
+            }
         }
-        .onTapGesture { detail = t }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if selecting {
+                if selected.contains(t.id) { selected.remove(t.id) } else { selected.insert(t.id) }
+            } else {
+                detail = t
+            }
+        }
+        .contextMenu {
+            Button { detail = t } label: { Label("編輯", systemImage: "pencil") }
+            Button { withAnimation { TodoOps.setDone(t, !t.isDone, in: context) } } label: {
+                Label(t.isDone ? "取消完成" : "完成", systemImage: "checkmark.circle")
+            }
+            if !t.isDone {
+                Button { withAnimation { TodoOps.snooze(t, in: context) } } label: { Label("延一天", systemImage: "arrow.turn.down.right") }
+            }
+            Button { selecting = true; selected = [t.id] } label: { Label("選取多個", systemImage: "checkmark.circle.badge.plus") }
+            Button(role: .destructive) { withAnimation { TodoOps.delete(t, in: context) } } label: { Label("刪除", systemImage: "trash") }
+        }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
                 withAnimation { TodoOps.setDone(t, !t.isDone, in: context) }
@@ -222,6 +285,12 @@ struct TodosView: View {
                     .foregroundStyle(.white)
             }
             Spacer()
+            Button(selecting ? "完成" : "選取") {
+                if selecting { endSelecting() } else { selecting = true }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.orange)
+            .frame(height: 40)
             Menu {
                 Picker("排序", selection: $sortMode) {
                     ForEach(SortMode.allCases) { Text($0.rawValue).tag($0) }
@@ -273,6 +342,7 @@ struct TodosView: View {
                         selectedList = l
                     }
                     .contextMenu {
+                        Button { editingList = l } label: { Label("改名稱與顏色", systemImage: "pencil") }
                         Button(role: .destructive) {
                             if selectedList?.id == l.id { selectedList = nil }
                             context.delete(l)
@@ -321,10 +391,15 @@ struct TodosView: View {
 
     private var inputBar: some View {
         HStack(spacing: 8) {
-            TextField("每週一 9點交週報 #學校 !", text: $input)
+            // 可以一次貼上多行：每一行建一件待辦
+            TextField("每週一 9點交週報 #學校 !（可貼多行）", text: $input, axis: .vertical)
+                .lineLimit(1...5)
                 .focused($inputFocused)
                 .submitLabel(.send)
-                .onSubmit(submit)
+                .onChange(of: input) { old, new in
+                    // 按 Return（最後多了一個換行）就送出
+                    if new.hasSuffix("\n"), new.count == old.count + 1 { submit() }
+                }
                 .padding(.leading, 6)
             Button(action: submit) {
                 Image(systemName: "arrow.up.circle.fill")
@@ -341,14 +416,67 @@ struct TodosView: View {
     }
 
     private func submit() {
-        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        let lines = input.components(separatedBy: .newlines)
+            .map { cleanLine($0) }
+            .filter { !$0.isEmpty }
+        guard !lines.isEmpty else { input = ""; return }
         input = ""
-        if TodoInput.makeTodo(from: text, in: context, defaultList: selectedList) != nil {
+        var made = 0
+        for line in lines where TodoInput.makeTodo(from: line, in: context, defaultList: selectedList) != nil { made += 1 }
+        if made > 0 {
             try? context.save()
             WidgetSync.refresh(context)
             Task { await ReviewScheduler.reschedule(context) }
         }
+    }
+
+    /// 去掉貼上清單常見的開頭符號（- • ☐ 1. 等）。
+    private func cleanLine(_ s: String) -> String {
+        var t = s.trimmingCharacters(in: .whitespaces)
+        for p in ["- ", "* ", "• ", "・", "☐ ", "☐", "□ ", "[ ] ", "[] "] where t.hasPrefix(p) { t.removeFirst(p.count) }
+        if let r = t.range(of: #"^\d{1,2}[.、)]\s*"#, options: .regularExpression) { t.removeSubrange(r) }
+        return t.trimmingCharacters(in: .whitespaces)
+    }
+
+    // MARK: - 多選
+
+    private func endSelecting() {
+        selecting = false
+        selected = []
+    }
+
+    private func bulk(_ f: (TodoItem) -> Void) {
+        let items = todos.filter { selected.contains($0.id) }
+        withAnimation { items.forEach(f) }
+        try? context.save()
+        WidgetSync.refresh(context)
+    }
+
+    private var selectionBar: some View {
+        HStack(spacing: 4) {
+            Text("已選 \(selected.count)").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
+                .padding(.leading, 10)
+            Spacer()
+            Button { bulk { TodoOps.setDone($0, true, in: context) }; endSelecting() } label: { barIcon("checkmark.circle") }
+            Button { TodoOps.moveToToday(todos.filter { selected.contains($0.id) }, in: context); endSelecting() } label: { barIcon("sun.max") }
+            Menu {
+                ForEach(lists) { l in
+                    Button(l.name) { bulk { $0.list = l }; endSelecting() }
+                }
+                Button("不放清單") { bulk { $0.list = nil }; endSelecting() }
+            } label: { barIcon("folder") }
+            Button { confirmBulkDelete = true } label: { barIcon("trash", color: .red) }
+        }
+        .disabled(selected.isEmpty)
+        .padding(.horizontal, 8)
+        .frame(height: 52)
+        .glass(Capsule())
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+
+    private func barIcon(_ name: String, color: Color = .white) -> some View {
+        Image(systemName: name).font(.system(size: 18, weight: .medium)).foregroundStyle(color).frame(width: 48, height: 44)
     }
 }
 
