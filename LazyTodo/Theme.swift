@@ -73,11 +73,16 @@ extension View {
 }
 
 extension View {
-    /// 玻璃質感（半透明＋模糊＋細邊框）。
+    /// 玻璃質感：iOS 26 用原生 Liquid Glass，舊版用半透明模糊。
+    @ViewBuilder
     func glass<S: Shape>(_ shape: S) -> some View {
-        self
-            .background(.ultraThinMaterial, in: shape)
-            .overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 0.5))
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 0.5))
+        }
     }
 }
 

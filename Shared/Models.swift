@@ -96,3 +96,30 @@ extension Note {
         return rest.joined(separator: "\n")
     }
 }
+
+/// 使用者自己存的範本（從一則筆記「存成範本」）。
+@Model
+final class UserTemplate {
+    var id: UUID = UUID()
+    var name: String = ""
+    var icon: String = "doc.text"
+    var summary: String = ""
+    var blocksData: Data? = nil
+    var isScript: Bool = false
+    var drawerName: String? = nil
+    var createdAt: Date = Date()
+
+    init(name: String, icon: String = "doc.text", summary: String = "", blocks: [Block], isScript: Bool = false, drawerName: String? = nil) {
+        self.name = name
+        self.icon = icon
+        self.summary = summary
+        self.blocksData = try? JSONEncoder().encode(blocks)
+        self.isScript = isScript
+        self.drawerName = drawerName
+    }
+
+    var blocks: [Block] {
+        guard let d = blocksData else { return [] }
+        return (try? JSONDecoder().decode([Block].self, from: d)) ?? []
+    }
+}

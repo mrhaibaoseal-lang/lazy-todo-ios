@@ -120,6 +120,8 @@ struct BlockRow: View {
             }
         case .cameraPlan:
             CameraPlanBlockView(block: $block)
+        case .storyboard:
+            StoryboardBlockView(block: $block)
         case .divider:
             Divider().overlay(Color.white.opacity(0.2)).padding(.vertical, 8)
         case .scene:
@@ -312,6 +314,11 @@ struct ReadOnlyBlocks: View {
         case .cameraPlan:
             if let plan = b.plan {
                 CameraPlanCanvas(plan: .constant(plan))
+            }
+        case .storyboard:
+            ForEach(Array((b.frames ?? []).enumerated()), id: \.offset) { i, f in
+                Text("分鏡 \(i + 1)" + (f.shot.isEmpty ? "" : "（\(f.shot)）") + (f.caption.isEmpty ? "" : "：\(f.caption)"))
+                    .font(.caption).foregroundStyle(Theme.secondary)
             }
         case .table:
             VStack(alignment: .leading, spacing: 2) {

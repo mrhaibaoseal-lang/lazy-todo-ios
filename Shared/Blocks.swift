@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 enum BlockType: String, Codable, CaseIterable {
-    case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image, cameraPlan
+    case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image, cameraPlan, storyboard
     case scene, action, character, dialogue, transition
 }
 
@@ -21,6 +21,7 @@ struct Block: Codable, Identifiable, Equatable {
     var url: String? = nil
     var photo: String? = nil      // 圖片區塊的檔名
     var plan: CameraPlan? = nil   // 機位圖
+    var frames: [StoryFrame]? = nil   // 分鏡格
 
     init(_ type: BlockType = .text, text: String = "") {
         self.type = type
@@ -48,6 +49,10 @@ extension Array where Element == Block {
                 return [b.text, b.body].filter { !$0.isEmpty }.joined(separator: "\n")
             case .link:
                 return [b.text, b.url ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+            case .storyboard:
+                return (b.frames ?? []).enumerated().compactMap { i, f in
+                    f.caption.isEmpty ? nil : "分鏡 \(i + 1)：\(f.caption)"
+                }.joined(separator: "\n")
             case .subpage:
                 return [b.text, b.children.plainText].filter { !$0.isEmpty }.joined(separator: "\n")
             default:
@@ -100,6 +105,7 @@ struct NoteTemplate: Identifiable {
     let summary: String
     let drawerNames: [String]      // 在這些抽屜新增時會被推薦
     var isScript = false
+    var isUser = false
     let make: () -> [Block]
 
     static let all: [NoteTemplate] = [
@@ -157,4 +163,16 @@ struct PlanStroke: Codable, Equatable {
 struct CameraPlan: Codable, Equatable {
     var items: [PlanItem] = []
     var strokes: [PlanStroke] = []
+}
+
+/// 分鏡格：每格一張草圖（用機位圖畫板畫）＋說明＋鏡頭大小。
+struct StoryFrame: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var plan = CameraPlan()
+    var caption = ""
+    var shot = ""
+}
+
+enum ShotSize {
+    static let all = ["大遠景", "遠景", "全景", "中景", "近景", "特寫", "大特寫"]
 }

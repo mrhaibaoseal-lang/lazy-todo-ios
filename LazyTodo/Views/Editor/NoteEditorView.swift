@@ -14,6 +14,8 @@ struct NoteEditorView: View {
     @State private var loaded = false
     @State private var confirmDelete = false
     @State private var deleted = false
+    @State private var savingTemplate = false
+    @State private var templateName = ""
 
     private let icons = ["doc.text", "film", "lightbulb", "star", "heart", "book", "graduationcap", "camera", "cart", "fork.knife", "bolt", "flag"]
 
@@ -31,6 +33,13 @@ struct NoteEditorView: View {
         .onChange(of: blocks) { _, _ in persist() }
         .onChange(of: title) { _, _ in persist() }
         .onDisappear { finish() }
+        .alert("存成範本", isPresented: $savingTemplate) {
+            TextField("範本名稱", text: $templateName)
+            Button("取消", role: .cancel) {}
+            Button("存起來") { saveAsTemplate() }
+        } message: {
+            Text("之後新增筆記時，可以從「我的」範本開始。")
+        }
         .confirmationDialog("確定刪除這則筆記？", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("刪除", role: .destructive) {
                 deleted = true
@@ -75,6 +84,22 @@ struct NoteEditorView: View {
         }
         note.text = [title, blocks.plainText].filter { !$0.isEmpty }.joined(separator: "\n")
         note.updatedAt = Date()
+    }
+
+    private func saveAsTemplate() {
+        let name = templateName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        // 範本只留結構：勾選全部取消，圖片檔不放進範本（避免範本和筆記共用檔案）
+        var copy = blocks.map { $0.fresh() }
+        for i in copy.indices {
+            copy[i].checked = false
+            if copy[i].type == .image { copy[i].photo = nil }
+        }
+        copy.removeAll { $0.type == .image }
+        let t = UserTemplate(name: name, icon: note.iconName ?? "doc.text", summary: "",
+                             blocks: copy, isScript: note.isScript, drawerName: note.drawer?.name)
+        context.insert(t)
+        try? context.save()
     }
 
     private func finish() {
@@ -141,6 +166,10 @@ struct NoteEditorView: View {
                         }
                         Button("跟著抽屜") { note.iconName = nil }
                     }
+                    Button {
+                        templateName = title
+                        savingTemplate = true
+                    } label: { Label("存成範本", systemImage: "square.on.square") }
                     Button(role: .destructive) { confirmDelete = true } label: {
                         Label("刪除筆記", systemImage: "trash")
                     }

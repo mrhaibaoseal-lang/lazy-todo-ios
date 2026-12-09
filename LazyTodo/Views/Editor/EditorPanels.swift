@@ -37,7 +37,7 @@ struct InsertPanel: View {
         // 之後的階段才有：先顯示成灰色
         list.append(Item(id: "img", name: "圖片", icon: "photo", type: .image, keywords: "圖片 照片 截圖 image"))
         list.append(Item(id: "cam", name: "機位圖", icon: "camera.viewfinder", type: .cameraPlan, keywords: "機位 畫板 camera"))
-        list.append(Item(id: "story", name: "分鏡格", icon: "rectangle.split.3x1", type: nil, keywords: "分鏡 storyboard"))
+        list.append(Item(id: "story", name: "分鏡格", icon: "rectangle.split.3x1", type: .storyboard, keywords: "分鏡 storyboard"))
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         if q.isEmpty { return list }
         return list.filter { $0.name.lowercased().contains(q) || $0.keywords.lowercased().contains(q) }
@@ -152,15 +152,34 @@ struct TemplatePickerSheet: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
+    @Query(sort: \UserTemplate.createdAt) private var userTemplates: [UserTemplate]
     @State private var selected: String?
+    @State private var renaming: UserTemplate?
+    @State private var renameText = ""
+
+    private var allTemplates: [NoteTemplate] {
+        let mine = userTemplates.map { u in
+            NoteTemplate(id: "u-\(u.id.uuidString)", name: u.name, icon: u.icon,
+                         summary: u.summary.isEmpty ? "我的範本" : u.summary,
+                         drawerNames: u.drawerName.map { [$0] } ?? [],
+                         isScript: u.isScript, isUser: true) { u.blocks.map { $0.fresh() } }
+        }
+        let blank = NoteTemplate.all.filter { $0.id == "blank" }
+        return NoteTemplate.all.filter { $0.id != "blank" } + mine + blank
+    }
 
     private var ordered: [NoteTemplate] {
-        let rec = NoteTemplate.all.filter { t in
+        let all = allTemplates
+        let rec = all.filter { t in
             guard let d = drawer else { return false }
             return t.drawerNames.contains(d.name)
         }
         let recIDs = Set(rec.map { $0.id })
-        return rec + NoteTemplate.all.filter { !recIDs.contains($0.id) }
+        return rec + all.filter { !recIDs.contains($0.id) }
+    }
+
+    private func userTemplate(for t: NoteTemplate) -> UserTemplate? {
+        userTemplates.first { "u-\($0.id.uuidString)" == t.id }
     }
 
     private func isRecommended(_ t: NoteTemplate) -> Bool {
@@ -203,11 +222,20 @@ struct TemplatePickerSheet: View {
                 ToolbarItem(placement: .topBarLeading) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("空白") {
-                        if let t = NoteTemplate.all.first(where: { $0.id == "blank" }) { create(t) }
+                        if let t = allTemplates.first(where: { $0.id == "blank" }) { create(t) }
                     }
                 }
             }
             .onAppear { if selected == nil { selected = ordered.first?.id } }
+            .alert("重新命名範本", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("範本名稱", text: $renameText)
+                Button("取消", role: .cancel) { renaming = nil }
+                Button("儲存") {
+                    let n = renameText.trimmingCharacters(in: .whitespaces)
+                    if let u = renaming, !n.isEmpty { u.name = n; try? context.save() }
+                    renaming = nil
+                }
+            }
         }
         .preferredColorScheme(.dark)
     }
@@ -219,6 +247,11 @@ struct TemplatePickerSheet: View {
             HStack {
                 Image(systemName: t.icon).font(.system(size: 30)).foregroundStyle(.white)
                 Spacer()
+                if t.isUser {
+                    Text("我的").font(.caption.weight(.bold))
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Color.white.opacity(0.25), in: Capsule())
+                }
                 if isRecommended(t) {
                     Text("推薦").font(.caption.weight(.bold))
                         .padding(.horizontal, 10).padding(.vertical, 4)
@@ -240,6 +273,16 @@ struct TemplatePickerSheet: View {
             LinearGradient(colors: [tint, tint.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing),
             in: RoundedRectangle(cornerRadius: 28, style: .continuous)
         )
+        .contextMenu {
+            if let u = userTemplate(for: t) {
+                Button { renameText = u.name; renaming = u } label: { Label("重新命名", systemImage: "pencil") }
+                Button(role: .destructive) {
+                    context.delete(u)
+                    try? context.save()
+                    selected = ordered.first?.id
+                } label: { Label("刪除範本", systemImage: "trash") }
+            }
+        }
     }
 
     private func create(_ t: NoteTemplate) {

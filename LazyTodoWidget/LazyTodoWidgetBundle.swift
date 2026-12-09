@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import WidgetKit
+import AppIntents
 
 // 小工具 target 唯一的 @main。
 @main
@@ -9,6 +10,9 @@ struct LazyTodoWidgetBundle: WidgetBundle {
         TodayWidget()
         LatestNotesWidget()
         QuickAddWidget()
+        if #available(iOS 18.0, *) {
+            QuickAddControl()
+        }
     }
 }
 
@@ -217,5 +221,20 @@ struct QuickAddWidget: Widget {
             .configurationDisplayName("快速輸入")
             .description("一按就打開輸入框")
             .supportedFamilies([.systemSmall])
+    }
+}
+
+// MARK: - 控制中心按鈕（iOS 18）：可以放進控制中心，也能綁到動作按鈕
+
+@available(iOS 18.0, *)
+struct QuickAddControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "QuickAddControl") {
+            ControlWidgetButton(action: OpenURLIntent(URL(string: "lazytodo://quick")!)) {
+                Label("記一筆", systemImage: "square.and.pencil")
+            }
+        }
+        .displayName("記一筆")
+        .description("打開懶人待辦的輸入框")
     }
 }
