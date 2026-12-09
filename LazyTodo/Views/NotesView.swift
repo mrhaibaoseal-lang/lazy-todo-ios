@@ -25,6 +25,7 @@ struct NotesView: View {
     @State private var showPDFImporter = false
     @State private var importing = false
     @State private var importError: String?
+    @AppStorage("lazytodo.noteSort") private var sortKey = "created"
     @State private var selecting = false
     @State private var selected: Set<UUID> = []
     @State private var confirmBulkDelete = false
@@ -44,7 +45,14 @@ struct NotesView: View {
             return n.text.localizedCaseInsensitiveContains(q)
                 || (n.linkTitle ?? "").localizedCaseInsensitiveContains(q)
         }
-        return base.filter { $0.pinned } + base.filter { !$0.pinned }
+        let sorted: [Note]
+        switch sortKey {
+        case "updated": sorted = base.sorted { $0.updatedAt > $1.updatedAt }
+        case "title": sorted = base.sorted { $0.headline.localizedStandardCompare($1.headline) == .orderedAscending }
+        case "oldest": sorted = base.sorted { $0.createdAt < $1.createdAt }
+        default: sorted = base   // 已經是建立時間新到舊
+        }
+        return sorted.filter { $0.pinned } + sorted.filter { !$0.pinned }
     }
 
     /// 網址、PDF 用半張卡／檢視器開；其他筆記直接進編輯器。
@@ -97,13 +105,9 @@ struct NotesView: View {
         Button(role: .destructive) { deleteNotes([n]) } label: { Label("刪除", systemImage: "trash") }
     }
 
+    /// 刪除＝移到「最近刪除」（設定頁可在 30 天內救回）。
     private func deleteNotes(_ ns: [Note]) {
-        for n in ns {
-            n.removeUnusedPhotos(in: context)
-            if n.kindRaw == "pdf", let f = n.pdfFileName { PDFStore.delete(f) }
-            context.delete(n)
-        }
-        try? context.save()
+        NoteTrash.trash(ns, in: context)
     }
 
     private var selectedNotes: [Note] { notes.filter { selected.contains($0.id) } }
@@ -164,6 +168,16 @@ struct NotesView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showDrawers = true } label: { Image(systemName: "tray.2") }
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Picker("排序", selection: $sortKey) {
+                            Text("最新建立").tag("created")
+                            Text("最近修改").tag("updated")
+                            Text("最舊建立").tag("oldest")
+                            Text("標題").tag("title")
+                        }
+                    } label: { Image(systemName: "arrow.up.arrow.down") }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(selecting ? "完成" : "選取") { if selecting { endSelecting() } else { selecting = true } }

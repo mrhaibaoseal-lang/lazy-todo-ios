@@ -70,7 +70,7 @@ struct NoteEditorView: View {
         } message: {
             Text("之後新增筆記時，可以從「我的」範本開始。")
         }
-        .confirmationDialog("確定刪除這則筆記？", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog("刪除這則筆記？（30 天內可在 設定 → 最近刪除 救回）", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("刪除", role: .destructive) {
                 // 先關掉畫面，等後面的畫面不再讀這則筆記，才真的刪（避免讀到已刪資料閃退）
                 deleted = true
@@ -79,10 +79,7 @@ struct NoteEditorView: View {
                 let n = note, ctx = context
                 dismiss()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    guard !n.isGone else { return }
-                    n.removeUnusedPhotos(in: ctx)
-                    ctx.delete(n)
-                    try? ctx.save()
+                    NoteTrash.trash([n], in: ctx)
                 }
             }
         }

@@ -169,15 +169,12 @@ struct PDFViewerScreen: View {
                     }
                 }
             }
-            .confirmationDialog("刪除這份 PDF？", isPresented: $confirmDelete, titleVisibility: .visible) {
+            .confirmationDialog("刪除這份 PDF？（30 天內可在 設定 → 最近刪除 救回）", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("刪除", role: .destructive) {
                     let n = note, ctx = context
                     dismiss()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                        guard !n.isGone else { return }
-                        if let f = n.pdfFileName { PDFStore.delete(f) }
-                        ctx.delete(n)
-                        try? ctx.save()
+                        NoteTrash.trash([n], in: ctx)
                     }
                 }
             }

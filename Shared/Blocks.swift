@@ -24,6 +24,9 @@ struct Block: Codable, Identifiable, Equatable {
     var frames: [StoryFrame]? = nil   // 分鏡格
     var icon: String? = nil           // 子頁面圖示
     var projectID: UUID? = nil        // 這一行已經轉成專案
+    var bold: Bool? = nil             // 粗體
+    var colorKey: String? = nil       // 文字顏色（DrawerColor）
+    var highlight: Bool? = nil        // 螢光底
 
     init(_ type: BlockType = .text, text: String = "") {
         self.type = type

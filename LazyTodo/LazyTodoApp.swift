@@ -11,6 +11,7 @@ struct LazyTodoApp: App {
         DrawerDefaults.seedIfNeeded(Persistence.shared.mainContext)
         DrawerDefaults.migrateIcons(Persistence.shared.mainContext)
         TodoOps.seedListsIfNeeded(Persistence.shared.mainContext)
+        NoteTrash.purgeExpired(in: Persistence.shared.mainContext)
     }
 
     var body: some Scene {

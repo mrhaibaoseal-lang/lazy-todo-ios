@@ -18,6 +18,7 @@ struct BlockRow: View {
         (try? context.fetch(FetchDescriptor<Project>(predicate: #Predicate { $0.id == id })))?.first
     }
     @State private var openProject: Project?
+    @Environment(\.openURL) private var openLink
 
     var body: some View {
         content
@@ -52,15 +53,29 @@ struct BlockRow: View {
     }
 
     private func field(_ prompt: String, font: Font = .body, color: Color = .white) -> some View {
+        let tint = block.colorKey.map { DrawerColor.color(for: $0) } ?? color
+        let f = (block.bold ?? false) ? font.bold() : font
         // 文字前面藏了一個看不見的字元（偵測行首刪除鍵用），所以提示字自己畫
-        ZStack(alignment: .topLeading) {
-            if block.text.isEmpty {
-                Text(prompt).font(font).foregroundStyle(Theme.tertiary).allowsHitTesting(false)
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            ZStack(alignment: .topLeading) {
+                if block.text.isEmpty {
+                    Text(prompt).font(font).foregroundStyle(Theme.tertiary).allowsHitTesting(false)
+                }
+                TextField("", text: text, axis: .vertical)
+                    .font(f)
+                    .foregroundStyle(tint)
+                    .focused(focus, equals: block.id)
             }
-            TextField("", text: text, axis: .vertical)
-                .font(font)
-                .foregroundStyle(color)
-                .focused(focus, equals: block.id)
+            .padding(.horizontal, (block.highlight ?? false) ? 4 : 0)
+            .background((block.highlight ?? false) ? Color.yellow.opacity(0.28) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 4))
+            // 文字裡有網址：旁邊出現一個可以點開的連結按鈕
+            if let u = LinkTools.firstURL(in: block.text) {
+                Button { openLink(u) } label: {
+                    Image(systemName: "arrow.up.right.square").foregroundStyle(Color.blue)
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 

@@ -18,6 +18,7 @@ struct TodayView: View {
     @State private var detailTodo: TodoItem?
     @State private var editingNote: Note?
     @State private var showSettings = false
+    @State private var showSearch = false
     @FocusState private var inputFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var photoItems: [PhotosPickerItem] = []
@@ -72,6 +73,7 @@ struct TodayView: View {
             NoteDetailSheet(note: note)
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $showSearch) { SearchAllView() }
         .sheet(item: $detailTodo) { TodoDetailSheet(todo: $0) }
         .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
         .onAppear(perform: checkClipboard)
@@ -106,6 +108,15 @@ struct TodayView: View {
                     .foregroundStyle(.white)
             }
             Spacer()
+            Button { showSearch = true } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 40, height: 40)
+                    .glass(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("搜尋全部")
             Button { showSettings = true } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 18, weight: .semibold))

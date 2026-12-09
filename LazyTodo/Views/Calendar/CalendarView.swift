@@ -271,6 +271,33 @@ struct CalendarView: View {
             .opacity(inMonth ? 1 : 0.55)
         }
         .buttonStyle(.plain)
+        // 把下面的待辦／里程碑按住拖到這一天，就改到這天（時間不變）
+        .dropDestination(for: String.self) { items, _ in
+            guard let s = items.first else { return false }
+            return moveItem(s, to: day)
+        }
+    }
+
+    private func moveItem(_ s: String, to day: Date) -> Bool {
+        let parts = s.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let id = UUID(uuidString: parts[1]) else { return false }
+        func shifted(_ d: Date) -> Date {
+            let c = cal.dateComponents([.hour, .minute], from: d)
+            return cal.date(bySettingHour: c.hour ?? 0, minute: c.minute ?? 0, second: 0, of: day) ?? day
+        }
+        if parts[0] == "todo", let t = todos.first(where: { $0.id == id }) {
+            t.dueDate = t.hasTime ? shifted(t.dueDate ?? day) : cal.startOfDay(for: day)
+        } else if parts[0] == "ms", let m = projects.flatMap({ $0.milestones }).first(where: { $0.id == id }) {
+            m.date = m.hasTime ? shifted(m.date) : cal.startOfDay(for: day)
+            ProjectOps.milestoneMoved(m, context: context)
+        } else {
+            return false
+        }
+        try? context.save()
+        selected = cal.startOfDay(for: day)
+        WidgetSync.refresh(context)
+        Task { await ReviewScheduler.reschedule(context) }
+        return true
     }
 
     private func dotColors(_ it: DayItems) -> [Color] {
@@ -341,6 +368,7 @@ struct CalendarView: View {
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             } else {
                 itemsCard(it)
+                Text("按住一項拖到上面的日期，就能改日期").font(.caption2).foregroundStyle(Theme.tertiary)
             }
         }
     }
@@ -378,6 +406,7 @@ struct CalendarView: View {
                              detail: "里程碑・\(m.project?.name ?? "")", done: m.done)
                 }
                 .buttonStyle(.plain)
+                .draggable("ms:\(m.id.uuidString)")
             }
             ForEach(it.deadlines) { p in
                 Button { openedProject = p } label: {
@@ -392,6 +421,7 @@ struct CalendarView: View {
                 }
                 .padding(.horizontal, 14).padding(.vertical, 6)
                 .onTapGesture { detailTodo = t }
+                .draggable("todo:\(t.id.uuidString)")
             }
             ForEach(it.notes) { n in
                 Button { openedNote = n } label: {

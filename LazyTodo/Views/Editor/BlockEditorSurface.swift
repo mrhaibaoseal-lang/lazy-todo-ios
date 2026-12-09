@@ -65,6 +65,16 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                                         Button { setType(.toggle, for: id, forceSet: true) } label: { Label("收合段落", systemImage: "chevron.right.square") }
                                     }
                                 }
+                                Section("文字樣式") {
+                                    Button { style(id) { $0.bold = !($0.bold ?? false) } } label: { Label("粗體", systemImage: "bold") }
+                                    Button { style(id) { $0.highlight = !($0.highlight ?? false) } } label: { Label("螢光底", systemImage: "highlighter") }
+                                    Menu {
+                                        ForEach(DrawerColor.allCases, id: \.rawValue) { c in
+                                            Button(colorName(c)) { style(id) { $0.colorKey = c.rawValue } }
+                                        }
+                                        Button("預設白色") { style(id) { $0.colorKey = nil } }
+                                    } label: { Label("文字顏色", systemImage: "paintpalette") }
+                                }
                                 Button { duplicate(id) } label: { Label("複製一份", systemImage: "plus.square.on.square") }
                                 Button { move(id, by: -1) } label: { Label("上移", systemImage: "arrow.up") }
                                 Button { move(id, by: 1) } label: { Label("下移", systemImage: "arrow.down") }
@@ -426,6 +436,25 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
         }
         blocks.removeAll { $0.id == id }
         if blocks.isEmpty { blocks = [Block(isScript ? .scene : .text)] }
+    }
+
+    private func style(_ id: UUID, _ change: (inout Block) -> Void) {
+        guard let i = index(id) else { return }
+        change(&blocks[i])
+    }
+
+    private func colorName(_ c: DrawerColor) -> String {
+        switch c {
+        case .red: return "紅"
+        case .orange: return "橘"
+        case .yellow: return "黃"
+        case .green: return "綠"
+        case .teal: return "青"
+        case .blue: return "藍"
+        case .purple: return "紫"
+        case .pink: return "粉紅"
+        case .gray: return "灰"
+        }
     }
 
     private func duplicate(_ id: UUID) {

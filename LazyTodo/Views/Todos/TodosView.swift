@@ -29,14 +29,15 @@ struct TodosView: View {
     }
 
     enum SortMode: String, CaseIterable, Identifiable {
-        case time = "依時間", created = "依建立順序", flagged = "重要優先"
+        case time = "依時間", created = "依建立順序", flagged = "重要優先", manual = "手動（按住拖曳）"
         var id: String { rawValue }
     }
 
     @State private var tile: Tile?
     @State private var selectedList: TodoList?
     @State private var showDone = false
-    @State private var sortMode: SortMode = .time
+    @AppStorage("lazytodo.todoSort") private var sortMode: SortMode = .time
+    @State private var search = ""
     @State private var input = ""
     @State private var detail: TodoItem?
     @State private var showNewList = false
@@ -52,8 +53,12 @@ struct TodosView: View {
     // MARK: - 資料
 
     private var scoped: [TodoItem] {
-        guard let l = selectedList else { return todos }
-        return todos.filter { $0.list?.id == l.id }
+        let q = search.trimmingCharacters(in: .whitespaces)
+        let base = q.isEmpty ? todos : todos.filter {
+            $0.title.localizedCaseInsensitiveContains(q) || $0.notes.localizedCaseInsensitiveContains(q)
+        }
+        guard let l = selectedList else { return base }
+        return base.filter { $0.list?.id == l.id }
     }
 
     private var open: [TodoItem] { scoped.filter { !$0.isDone } }
@@ -85,7 +90,21 @@ struct TodosView: View {
                 if $0.isFlagged != $1.isFlagged { return $0.isFlagged }
                 return ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture)
             }
+        case .manual:
+            return items.sorted { ($0.sortIndex, $0.createdAt) < ($1.sortIndex, $1.createdAt) }
         }
+    }
+
+    private func moveHandler(_ items: [TodoItem]) -> (IndexSet, Int) -> Void {
+        { from, to in move(items, from: from, to: to) }
+    }
+
+    /// 手動排序：拖完把這一組重新編號。
+    private func move(_ items: [TodoItem], from: IndexSet, to: Int) {
+        var arr = items
+        arr.move(fromOffsets: from, toOffset: to)
+        for (i, t) in arr.enumerated() { t.sortIndex = i }
+        try? context.save()
     }
 
     private struct TodoGroup: Identifiable {
@@ -131,6 +150,16 @@ struct TodosView: View {
             List {
                 Section {
                     header
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Theme.secondary)
+                        TextField("搜尋待辦", text: $search)
+                        if !search.isEmpty {
+                            Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(10)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     tiles
                     listPills
                 }
@@ -143,6 +172,7 @@ struct TodosView: View {
                         ForEach(g.items) { t in
                             row(t, showDate: g.showDate)
                         }
+                        .onMove(perform: sortMode == .manual && !selecting ? moveHandler(g.items) : nil)
                     } header: {
                         HStack {
                             Text(g.title).font(.headline).foregroundStyle(g.color)

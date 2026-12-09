@@ -101,15 +101,12 @@ struct NoteDetailSheet: View {
             }
             .fullScreenCover(isPresented: $editing) { NoteEditorView(note: note) }
             .navigationBarTitleDisplayMode(.inline)
-            .confirmationDialog("確定刪除這則筆記？", isPresented: $confirmDelete, titleVisibility: .visible) {
+            .confirmationDialog("刪除這則筆記？（30 天內可在 設定 → 最近刪除 救回）", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("刪除", role: .destructive) {
                     let n = note, ctx = context
                     dismiss()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                        guard !n.isGone else { return }
-                        n.removeUnusedPhotos(in: ctx)
-                        ctx.delete(n)
-                        try? ctx.save()
+                        NoteTrash.trash([n], in: ctx)
                     }
                 }
             }
