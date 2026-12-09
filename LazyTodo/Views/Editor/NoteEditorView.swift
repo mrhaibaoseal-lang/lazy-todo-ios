@@ -92,6 +92,8 @@ struct NoteEditorView: View {
         loaded = true
         let lines = note.text.components(separatedBy: "\n")
         title = lines.first ?? ""
+        // 沒有標題的筆記：text 只有內文，第一行不是標題（不然每次打開都會把內文第一行複製成標題）
+        if note.hasBlocks, !note.text.isEmpty, note.text == note.blocks.plainText { title = "" }
         refs = ReferenceIndex.referencing(note, in: (try? context.fetch(FetchDescriptor<Note>())) ?? [])
         if let d = DraftBackup.load(note.id), d.savedAt > note.updatedAt.addingTimeInterval(1) {
             // 上次沒存進資料庫就中斷（例如當機）：用備份草稿救回來
@@ -119,7 +121,8 @@ struct NoteEditorView: View {
     private func persist() {
         guard loaded, !deleted else { return }
         note.blocks = blocks
-        if note.kindRaw != "url" {
+        // 網址、PDF 筆記保留原本的種類（不然 PDF 會變成一般筆記、看不到原檔）
+        if note.kindRaw != "url" && note.kindRaw != "pdf" {
             let names = blocks.filter { $0.type == .image }.compactMap { $0.photo }
             note.photoFileNames = names
             note.kindRaw = names.isEmpty ? "text" : "photo"

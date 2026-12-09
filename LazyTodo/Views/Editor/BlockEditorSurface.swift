@@ -275,6 +275,8 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
 
     private func recordUndo(_ old: [Block]) {
         guard !restoring else { restoring = false; return }
+        // 剛打開時從空白載入內容，不算一步（不然按復原會把整則清空）
+        guard !old.isEmpty else { return }
         let now = Date()
         // 連續打字 1.5 秒內算同一步
         if now.timeIntervalSince(lastSnapshot) > 1.5 || old.count != blocks.count {

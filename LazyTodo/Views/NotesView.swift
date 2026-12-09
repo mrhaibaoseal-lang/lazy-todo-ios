@@ -85,7 +85,9 @@ struct NotesView: View {
     }
 
     @ViewBuilder private func noteMenu(_ n: Note) -> some View {
-        Button { editingNote = n } label: { Label("編輯", systemImage: "pencil") }
+        Button {
+            if n.kindRaw == "url" || n.kindRaw == "pdf" { detailNote = n } else { editingNote = n }
+        } label: { Label("打開", systemImage: "doc.text") }
         Button { n.pinned.toggle(); try? context.save() } label: {
             Label(n.pinned ? "取消置頂" : "置頂", systemImage: n.pinned ? "pin.slash" : "pin")
         }

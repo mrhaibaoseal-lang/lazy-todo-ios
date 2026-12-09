@@ -187,7 +187,16 @@ enum ScheduleDiff {
         var entries: [DiffEntry] = []
         var used = Set<UUID>()
         for p in parsed {
-            if let e = existing.first(where: { !used.contains($0.id) && norm($0.title) == norm(p.title) }) {
+            // 先找名稱完全一樣的；找不到再找「名稱互相包含」或「同一種里程碑」（例如「拍攝日」和「暫訂拍攝」）
+            let exact = existing.first(where: { !used.contains($0.id) && norm($0.title) == norm(p.title) })
+            let fuzzy = exact ?? existing.first(where: { e in
+                guard !used.contains(e.id) else { return false }
+                let a = norm(e.title), b = norm(p.title)
+                if !a.isEmpty, !b.isEmpty, a.contains(b) || b.contains(a) { return true }
+                if let ra = ScheduleRules.match(e.title), let rb = ScheduleRules.match(p.title) { return ra.keyword == rb.keyword }
+                return false
+            })
+            if let e = fuzzy {
                 used.insert(e.id)
                 let cal = Calendar.current
                 let same = cal.isDate(e.date, equalTo: p.date, toGranularity: p.hasTime || e.hasTime ? .minute : .day)
