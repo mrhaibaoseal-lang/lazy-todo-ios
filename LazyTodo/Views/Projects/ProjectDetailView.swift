@@ -15,6 +15,7 @@ struct ProjectDetailView: View {
     @State private var showPaste = false
     @State private var showEdit = false
     @State private var editingNote: Note?
+    @State private var viewingNote: Note?
     @State private var confirmDelete = false
     @State private var showPDFImporter = false
     @State private var importError: String?
@@ -72,6 +73,7 @@ struct ProjectDetailView: View {
         .sheet(isPresented: $showPaste) { SchedulePasteSheet(project: project) }
         .sheet(isPresented: $showEdit) { NewProjectSheet(project: project) }
         .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
+        .sheet(item: $viewingNote) { NoteDetailSheet(note: $0) }
         .confirmationDialog("刪除這個專案？裡面的筆記會保留。", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("刪除專案", role: .destructive) {
                 context.delete(project)
@@ -210,7 +212,7 @@ struct ProjectDetailView: View {
                 titleBlock(m)
                 if !m.done {
                     if let linked {
-                        Button { editingNote = linked } label: {
+                        Button { open(linked) } label: {
                             Label("打開筆記", systemImage: "doc.text").font(.footnote.weight(.semibold))
                         }
                     } else if let tid = m.templateID,
@@ -265,6 +267,35 @@ struct ProjectDetailView: View {
         }
     }
 
+    /// PDF 用檢視器開，其他筆記用編輯器開。
+    private func open(_ n: Note) {
+        if n.kindRaw == "pdf" || n.kindRaw == "url" || n.kindRaw == "photo" { viewingNote = n } else { editingNote = n }
+    }
+
+    @ViewBuilder private func noteMenu(_ n: Note) -> some View {
+        Menu("移到…區") {
+            ForEach(Array(ProjectOps.sectionTitles(project.kind).enumerated()), id: \.offset) { idx, t in
+                Button(t) { n.sectionOverride = idx; try? context.save() }
+            }
+            Button("自動分區") { n.sectionOverride = nil; try? context.save() }
+        }
+        Menu("連到日期表的里程碑") {
+            ForEach(project.sortedMilestones) { m in
+                Button((m.noteID == n.id ? "✓ " : "") + m.title) {
+                    m.noteID = n.id
+                    n.dueDate = n.dueDate ?? m.date
+                    try? context.save()
+                }
+            }
+        }
+        if let m = project.milestones.first(where: { $0.noteID == n.id }) {
+            Button("取消連到「\(m.title)」") { m.noteID = nil; try? context.save() }
+        }
+        Button(role: .destructive) { n.project = nil; try? context.save() } label: {
+            Label("移出專案", systemImage: "folder.badge.minus")
+        }
+    }
+
     private func start(_ m: Milestone) {
         editingNote = ProjectOps.startWriting(m, in: project, context: context,
                                               userTemplates: userTemplates, drawers: drawers)
@@ -285,7 +316,7 @@ struct ProjectDetailView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 10) {
                                 ForEach(group) { n in
-                                    Button { editingNote = n } label: {
+                                    Button { open(n) } label: {
                                         VStack(alignment: .leading, spacing: 8) {
                                             IconView(ref: n.iconName ?? n.drawer.displayIcon, size: 30)
                                             Text(n.headline).font(.subheadline.weight(.semibold)).lineLimit(3)
@@ -296,6 +327,7 @@ struct ProjectDetailView: View {
                                         .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                                     }
                                     .buttonStyle(.plain)
+                                    .contextMenu { noteMenu(n) }
                                 }
                             }
                         }

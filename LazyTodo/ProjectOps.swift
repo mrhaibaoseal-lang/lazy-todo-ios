@@ -112,22 +112,28 @@ enum ProjectOps {
         return lines.joined(separator: "\n")
     }
 
-    /// 把筆記分到專案頁的區塊。
+    /// 標題比對用：全形半形、大小寫、書名號、括號、空白一律抹平。
+    static func normalized(_ s: String) -> String {
+        let folded = s.folding(options: [.widthInsensitive, .caseInsensitive, .diacriticInsensitive], locale: nil)
+        let drop = CharacterSet(charactersIn: "《》〈〉「」『』【】[]()（）<>_-—.・ ")
+        return String(folded.unicodeScalars.filter { !drop.contains($0) && !CharacterSet.whitespacesAndNewlines.contains($0) })
+    }
+
+    /// 把筆記分到專案頁的區塊。先看使用者手動指定的，再看標題關鍵字，最後看內容。
     static func section(for note: Note, kind: ProjectKind) -> Int {
+        let count = sectionTitles(kind).count
+        if let o = note.sectionOverride, o >= 0, o < count { return o }
+        let head = normalized(note.headline)
         let blocks = note.blocks
         func has(_ t: BlockType) -> Bool { blocks.contains { $0.type == t } }
-        if note.kindRaw == "pdf" {
-            if kind == .film { return note.text.contains("分鏡") ? 1 : (note.text.contains("劇本") || note.text.contains("腳本") ? 0 : 3) }
-            return kind == .course || kind == .blank || kind == .trip || kind == .app ? 2 : 0
-        }
         if kind == .film {
-            if note.isScript { return 0 }
-            if has(.cameraPlan) || has(.storyboard) { return 1 }
-            if has(.todo) { return 2 }
+            if note.isScript || head.contains("劇本") || head.contains("腳本") || head.contains("script") { return 0 }
+            if head.contains("分鏡") || head.contains("機位") || head.contains("storyboard") || has(.cameraPlan) || has(.storyboard) { return 1 }
+            if head.contains("器材") || head.contains("清單") || has(.todo) { return 2 }
             return 3
         }
-        if has(.todo) { return 1 }
-        if note.kindRaw == "photo" || note.kindRaw == "url" { return 2 }
+        if has(.todo) || head.contains("清單") { return 1 }
+        if note.kindRaw == "photo" || note.kindRaw == "url" || note.kindRaw == "pdf" { return 2 }
         return 0
     }
 
