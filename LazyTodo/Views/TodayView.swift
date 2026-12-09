@@ -10,6 +10,7 @@ struct TodayView: View {
     @Query(sort: \Note.createdAt, order: .reverse) private var notes: [Note]
     @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
     @Query(sort: \Project.createdAt, order: .reverse) private var projects: [Project]
+    @Query(sort: \Expense.date, order: .reverse) private var expenses: [Expense]
 
     @State private var selectedDay = Calendar.current.startOfDay(for: Date())
     @State private var input = ""
@@ -23,6 +24,10 @@ struct TodayView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var clipboardPending = false
+    @State private var spendGuess: MoneyParser.Spend?
+    @State private var spendDismissedFor = ""
+    @State private var editSpend: ExpenseDraft?
+    @State private var showSpend = false
     @EnvironmentObject private var router: AppRouter
 
     private static let clipKey = "lazytodo.lastClipCount"
@@ -52,12 +57,14 @@ struct TodayView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.red.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
+                    if let g = spendGuess { spendChip(g) }
                     inputBar
                     if clipboardPending { clipboardBanner }
                     if let toast { toastView(toast) }
                     weekStrip
                     todoSection
                     projectDaySection
+                    spendCard
                     activeProjectsRow
                     discoverSection
                     drawerSection
@@ -75,6 +82,18 @@ struct TodayView: View {
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showSearch) { SearchAllView() }
         .sheet(item: $detailTodo) { TodoDetailSheet(todo: $0) }
+        .sheet(isPresented: $showSpend) { SpendView() }
+        .sheet(item: $editSpend) { d in
+            ExpenseEditSheet(initial: d) { e in
+                input = ""
+                spendGuess = nil
+                showMoneyToast(e)
+            }
+        }
+        .onChange(of: input) { _, t in
+            let g = t == spendDismissedFor ? nil : MoneyParser.detectExpense(t)
+            if g != spendGuess { spendGuess = g }
+        }
         .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
         .onAppear(perform: checkClipboard)
         .onChange(of: router.quickTick) { _, _ in
@@ -164,7 +183,92 @@ struct TodayView: View {
         let text = input
         input = ""
         inputFocused = false
+        // 看起來是支出（輸入框上方出現了「看起來是支出」膠囊）：記一筆，不存成筆記
+        if let g = spendGuess {
+            spendGuess = nil
+            let e = MoneyOps.add(amount: g.amount, title: g.title, category: g.category, in: context)
+            showMoneyToast(e)
+            return
+        }
         saveText(text)
+    }
+
+    private func showMoneyToast(_ e: Expense) {
+        let t = Toast(text: "記了一筆 \(e.title) \(MoneyText.amount(e.amount))・\(e.category.name)", note: nil)
+        toast = t
+        Task {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if toast?.id == t.id { toast = nil }
+        }
+    }
+
+    /// 輸入框上方：「看起來是支出：咖啡 $65・吃的・改」。按送出才記；按 ✕ 當一般筆記。
+    private func spendChip(_ g: MoneyParser.Spend) -> some View {
+        HStack(spacing: 8) {
+            IconView(ref: g.category.icon, size: 20)
+            Text("看起來是支出：\(g.title) \(MoneyText.amount(g.amount))・\(g.category.name)")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Button("改") {
+                var d = ExpenseDraft()
+                d.amount = g.amount; d.title = g.title; d.category = g.category
+                editSpend = d
+            }
+            .font(.footnote.weight(.bold))
+            .foregroundStyle(.orange)
+            Button {
+                spendDismissedFor = input
+                spendGuess = nil
+            } label: {
+                Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(Theme.secondary)
+            }
+            .accessibilityLabel("不是支出")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.green.opacity(0.18), in: Capsule())
+        .accessibilityIdentifier("today.spendChip")
+    }
+
+    // MARK: - 本月花費小卡
+
+    @ViewBuilder
+    private var spendCard: some View {
+        let budget = MoneySettings.monthlyBudget
+        let range = SpendStats.monthRange(Date())
+        let month = expenses.filter { !$0.isGone && $0.date >= range.start && $0.date < range.end }
+        if budget > 0 || !expenses.isEmpty {
+            let spent = MoneyOps.spent(month)
+            Button { showSpend = true } label: {
+                HStack(spacing: 12) {
+                    IconView(ref: IconRef.emoji("money_bag"), size: 34)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("這個月花了 \(MoneyText.amount(spent))")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        if budget > 0 {
+                            let left = budget - spent
+                            Text(left >= 0 ? "還剩 \(MoneyText.amount(left))" : "超出 \(MoneyText.amount(-left))")
+                                .font(.caption).foregroundStyle(left >= 0 ? Theme.secondary : .red)
+                        } else {
+                            Text("點這裡看花費、設預算").font(.caption).foregroundStyle(Theme.secondary)
+                        }
+                    }
+                    Spacer()
+                    if budget > 0 {
+                        ProgressView(value: min(1, Double(spent) / Double(budget)))
+                            .tint(spent > budget ? .red : .green)
+                            .frame(width: 60)
+                    }
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.tertiary)
+                }
+                .padding(14)
+                .cardStyle(tint: .green)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("today.spendCard")
+        }
     }
 
     private func saveText(_ raw: String) {

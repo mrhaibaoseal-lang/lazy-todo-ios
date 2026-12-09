@@ -68,7 +68,7 @@ final class SplitCalculatorTests: XCTestCase {
     }
 
     func testCSVEscapes() {
-        let csv = SpendStats.csv([(Date(timeIntervalSince1970: 0), "a,b", "吃的", 10, "", "我", "")])
+        let csv = SpendStats.csv([.init(date: Date(timeIntervalSince1970: 0), title: "a,b", category: "吃的", amount: 10)])
         XCTAssertTrue(csv.contains("\"a,b\""))
     }
 
@@ -77,5 +77,13 @@ final class SplitCalculatorTests: XCTestCase {
                                            transfers: [.init(from: "阿明", to: "我", amount: 1000)])
         XCTAssertTrue(txt.contains("阿明 → 我 $1,000"))
         XCTAssertTrue(txt.contains("$3,000"))
+    }
+}
+
+extension SplitCalculatorTests {
+    func testByCategory() {
+        let r = SpendStats.byCategory([(.food, 100), (.transport, 300), (.food, 50), (.other, 0)])
+        XCTAssertEqual(r.map(\.category), [.transport, .food])
+        XCTAssertEqual(r.last?.amount, 150)
     }
 }

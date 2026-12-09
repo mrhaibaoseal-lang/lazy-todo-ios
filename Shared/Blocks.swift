@@ -250,3 +250,27 @@ extension NoteTemplate {
         }
     }
 }
+
+extension Array where Element == Block {
+    /// 依 id 找區塊（含子頁面裡的）。
+    func find(_ id: UUID) -> Block? {
+        for b in self {
+            if b.id == id { return b }
+            if let c = b.children.find(id) { return c }
+        }
+        return nil
+    }
+
+    /// 依 id 改區塊（含子頁面裡的）；找到回傳 true。
+    @discardableResult
+    mutating func mutate(_ id: UUID, _ change: (inout Block) -> Void) -> Bool {
+        for i in indices {
+            if self[i].id == id { change(&self[i]); return true }
+            if self[i].children.mutate(id, change) { return true }
+        }
+        return false
+    }
+
+    /// 攤平（含子頁面裡的）。
+    var flattened: [Block] { flatMap { [$0] + $0.children.flattened } }
+}

@@ -235,6 +235,48 @@ final class LazyTodoUITests: XCTestCase {
         goTab("待辦")
         XCTAssertTrue(text(title).waitForExistence(timeout: 10), "有日期的短句沒有變成待辦")
     }
+
+    // MARK: 記帳
+
+    func testTodayInputRecordsExpense() {
+        let title = uniq("午餐")
+        goTab("今日")
+        type("\(title) 120", into: "today.input")
+        XCTAssertTrue(el("today.spendChip").waitForExistence(timeout: 5), "打「午餐 120」沒出現「看起來是支出」")
+        el("today.send").tap()
+        XCTAssertTrue(text("記了一筆").waitForExistence(timeout: 5), "送出後沒有記一筆")
+        let card = el("today.spendCard")
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "今日頁沒有本月花費小卡")
+        card.tap()
+        XCTAssertTrue(text(title).waitForExistence(timeout: 10), "花費頁沒有剛記的那筆")
+        app.buttons["完成"].firstMatch.tap()
+    }
+
+    func testShoppingListCheckRecordsExpense() {
+        // 標題有「買」→ 放進「要買」抽屜 → 編輯器是購物清單模式
+        let title = captureNote("UT買")
+        goTab("筆記")
+        let card = text(title)
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+        let item = uniq("SDcard")
+        type("\(item) 450 x2\n", into: "list.addLine")
+        XCTAssertTrue(text("$900").waitForExistence(timeout: 5), "打「450 x2」後合計不是 $900")
+        let check = el("block.check")
+        XCTAssertTrue(check.waitForExistence(timeout: 5))
+        check.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "list.bought")
+            .matching(NSPredicate(format: "label CONTAINS %@", "$900")).firstMatch.waitForExistence(timeout: 5),
+                      "勾掉後「已買・花了」沒有變成 $900")
+        sleep(1)
+        app.buttons["完成"].firstMatch.tap()
+        goTab("今日")
+        let spend = el("today.spendCard")
+        XCTAssertTrue(spend.waitForExistence(timeout: 5))
+        spend.tap()
+        XCTAssertTrue(text(item).waitForExistence(timeout: 10), "勾掉清單那行，花費頁沒有出現那筆支出")
+        app.buttons["完成"].firstMatch.tap()
+    }
 }
 
 private extension XCUIElement {

@@ -298,13 +298,19 @@ enum SpendStats {
         return (start, end)
     }
 
+    struct CategoryTotal: Identifiable, Equatable {
+        var category: ExpenseCategory
+        var amount: Int
+        var id: String { category.rawValue }
+    }
+
     /// 各分類合計（大到小，0 的不列）。
-    static func byCategory(_ items: [(category: ExpenseCategory, amount: Int)]) -> [(category: ExpenseCategory, amount: Int)] {
+    static func byCategory(_ items: [(ExpenseCategory, Int)]) -> [CategoryTotal] {
         var sums: [ExpenseCategory: Int] = [:]
-        for i in items { sums[i.category, default: 0] += i.amount }
+        for (c, v) in items { sums[c, default: 0] += v }
         return ExpenseCategory.allCases.compactMap { c in
             guard let v = sums[c], v != 0 else { return nil }
-            return (c, v)
+            return CategoryTotal(category: c, amount: v)
         }
         .sorted { $0.amount > $1.amount }
     }
@@ -317,8 +323,18 @@ enum SpendStats {
         return max(0, budget - spent) / days
     }
 
+    struct CSVRow {
+        var date: Date
+        var title: String
+        var category: String
+        var amount: Int
+        var project: String = ""
+        var paidBy: String = "我"
+        var memo: String = ""
+    }
+
     /// 匯出 CSV（Excel 打得開，含 BOM）。
-    static func csv(_ rows: [(date: Date, title: String, category: String, amount: Int, project: String, paidBy: String, memo: String)]) -> String {
+    static func csv(_ rows: [CSVRow]) -> String {
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd"
         func esc(_ s: String) -> String {

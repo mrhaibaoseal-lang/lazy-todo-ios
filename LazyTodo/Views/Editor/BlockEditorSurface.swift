@@ -8,6 +8,10 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     var isScript = false
     var allowSubpage = true
     var currentNoteID: UUID? = nil
+    /// 購物清單：勾選行打「SD卡 450 x2」換行時自動抓出價錢與數量
+    var shopping = false
+    /// 篩選時先藏起來的區塊（分類篩選、已買收起來）
+    var hiddenIDs: Set<UUID> = []
     @ViewBuilder var header: () -> Header
     @ViewBuilder var footer: () -> Footer
 
@@ -36,7 +40,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     // 用 id 查找綁定（不用 ForEach($blocks)），刪除／合併區塊時才不會索引超出範圍閃退
-                    ForEach(blocks.map(\.id), id: \.self) { id in
+                    ForEach(blocks.map(\.id).filter { !hiddenIDs.contains($0) }, id: \.self) { id in
                         HStack(alignment: .top, spacing: 6) {
                             BlockRow(
                                 block: blockBinding(id),
@@ -128,6 +132,10 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.bg.ignoresSafeArea())
+        // 離開一行時抓價錢（最後一行沒按 Enter 也會抓到）
+        .onChange(of: focus) { old, _ in
+            if shopping, let o = old, let i = index(o) { applyMoney(i) }
+        }
         .safeAreaInset(edge: .bottom) {
             if focus != nil { toolbar }
         }
@@ -339,6 +347,16 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
         }
     }
 
+    /// 購物清單的勾選行：「SD卡 64G 450 x2」→ 名稱 SD卡 64G、價錢 450、數量 2。已經有價錢的不動。
+    private func applyMoney(_ i: Int) {
+        guard shopping, blocks.indices.contains(i), blocks[i].type == .todo, blocks[i].price == nil else { return }
+        let r = MoneyParser.parseLine(blocks[i].text)
+        guard let p = r.price, !r.title.isEmpty else { return }
+        blocks[i].text = r.title
+        blocks[i].price = p
+        blocks[i].qty = r.qty
+    }
+
     private func handleInput(_ id: UUID, _ new: String) {
         guard let i = index(id) else { return }
         let type = blocks[i].type
@@ -358,6 +376,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
             let first = clean(lines[0])
             blocks[i].text = first.0
             if let bt = first.1, type == .text { blocks[i].type = bt }
+            applyMoney(i)
             var insertAt = i + 1
             var lastID = blocks[i].id
             for l in lines.dropFirst() {
@@ -365,6 +384,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                 if t.isEmpty && listType != nil { continue }
                 let nb = Block(listType ?? bt ?? nextType(after: type), text: t)
                 blocks.insert(nb, at: insertAt)
+                applyMoney(insertAt)
                 insertAt += 1
                 lastID = nb.id
             }
@@ -382,6 +402,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                 return
             }
             blocks[i].text = head
+            applyMoney(i)
             let nb = Block(nextType(after: type), text: tail)
             blocks.insert(nb, at: i + 1)
             let nid = nb.id
