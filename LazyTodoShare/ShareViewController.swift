@@ -257,6 +257,11 @@ struct ShareView: View {
                 Text("會自動辨識截圖裡的文字，用來猜抽屜、抓日期。")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if let u = model.url, model.pdfData == nil,
+               let host = u.host, host.contains("drive.google.com") || host.contains("docs.google.com") {
+                Text("這是雲端連結，只會存連結、不會把 PDF 存進來。要存成可看的 PDF：在 Drive 點檔案的「⋯ → 開啟方式」選懶人待辦，或先下載到「檔案」，再從 App 內「＋ → 匯入 PDF」。")
+                    .font(.caption).foregroundStyle(.orange)
+            }
             if let u = model.url {
                 HStack(spacing: 10) {
                     Image(systemName: "link").foregroundStyle(.orange)

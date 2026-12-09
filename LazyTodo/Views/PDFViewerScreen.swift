@@ -20,19 +20,60 @@ struct PDFKitView: UIViewRepresentable {
 }
 
 enum PDFImport {
-    /// 從「檔案」或「開啟方式」拿到的檔案網址匯入（要先取得存取權）。
+    /// 讀檔：用 NSFileCoordinator，雲端（iCloud／Drive）還沒下載的檔案會先下載再讀。
+    static func readData(_ url: URL) async -> Data? {
+        await Task.detached(priority: .userInitiated) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            var coordErr: NSError?
+            var data: Data?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordErr) { u in
+                data = try? Data(contentsOf: u)
+            }
+            if data == nil { data = try? Data(contentsOf: url) }
+            return data
+        }.value
+    }
+
+    /// 從「檔案」或「開啟方式」拿到的檔案網址匯入。失敗時回傳說得出口的原因。
     @MainActor
-    @discardableResult
-    static func importFile(_ url: URL, project: Project? = nil, context: ModelContext) async -> Note? {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { return nil }
+    static func importFile(_ url: URL, project: Project? = nil, context: ModelContext) async -> Result<Note, ImportError> {
+        guard let data = await readData(url) else {
+            return .failure(ImportError("讀不到「\(url.lastPathComponent)」。如果檔案在雲端，請先在「檔案」App 點一下讓它下載完成，再試一次。"))
+        }
         let title = url.deletingPathExtension().lastPathComponent
-        let note = await Capture.savePDF(data, title: title, project: project, allowOCR: true, in: context).note
+        guard let note = await Capture.savePDF(data, title: title, project: project, allowOCR: true, in: context).note else {
+            return .failure(ImportError("「\(url.lastPathComponent)」不是有效的 PDF，或存檔失敗。"))
+        }
         WidgetSync.refresh(context)
         await ReviewScheduler.reschedule(context)
-        return note
+        return .success(note)
     }
+
+    /// 處理 fileImporter 的結果：回傳最後一個成功的筆記與錯誤訊息。
+    @MainActor
+    static func handle(_ result: Result<[URL], Error>, project: Project? = nil, context: ModelContext) async -> (note: Note?, error: String?) {
+        switch result {
+        case .failure(let e):
+            return (nil, "選擇檔案失敗：\(e.localizedDescription)")
+        case .success(let urls):
+            if urls.isEmpty { return (nil, "沒有選到檔案。") }
+            var last: Note?
+            var errors: [String] = []
+            for u in urls {
+                switch await importFile(u, project: project, context: context) {
+                case .success(let n): last = n
+                case .failure(let e): errors.append(e.message)
+                }
+            }
+            return (last, errors.isEmpty ? nil : errors.joined(separator: "\n"))
+        }
+    }
+}
+
+struct ImportError: Error {
+    let message: String
+    init(_ m: String) { message = m }
 }
 
 /// PDF 筆記的內頁：上面是 PDF，選單可以換抽屜、放進專案、分享原檔。

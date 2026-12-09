@@ -22,6 +22,7 @@ struct NotesView: View {
     @State private var showDrawers = false
     @State private var showPDFImporter = false
     @State private var importing = false
+    @State private var importError: String?
 
     private var sources: [String] {
         Array(Set(notes.filter { !$0.archived }.compactMap { $0.sourceSlug })).sorted()
@@ -76,15 +77,26 @@ struct NotesView: View {
             }
         }
         .fileImporter(isPresented: $showPDFImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result else { return }
             importing = true
             Task {
-                var last: Note?
-                for u in urls { last = await PDFImport.importFile(u, context: context) ?? last }
+                let r = await PDFImport.handle(result, context: context)
                 importing = false
-                if urls.count == 1 { detailNote = last }
+                importError = r.error
+                if r.note != nil {
+                    mode = .card
+                    filterDrawerID = nil
+                    filterSource = nil
+                }
+                // 等檔案選擇器完全收起來再開，不然 sheet 會被吃掉
+                if let n = r.note, r.error == nil {
+                    try? await Task.sleep(nanoseconds: 700_000_000)
+                    detailNote = n
+                }
             }
         }
+        .alert("PDF 匯入失敗", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+            Button("好") { importError = nil }
+        } message: { Text(importError ?? "") }
         .overlay { if importing { ProgressView("匯入 PDF…").padding(20).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
         .sheet(item: $detailNote) { NoteDetailSheet(note: $0) }
         .sheet(isPresented: $showNew) {

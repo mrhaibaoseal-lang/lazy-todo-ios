@@ -50,6 +50,7 @@ final class Note {
     var project: Project? = nil        // 這則筆記是為了哪個專案
     var pdfFileName: String? = nil     // PDF 筆記的檔名（App Group 的 PDFs 資料夾）
     var pdfPages: Int = 0
+    var sectionOverride: Int? = nil    // 使用者手動指定的專案分區
     var pdfOCRPending: Bool = false    // 掃描檔還沒做文字辨識
 
     init(text: String) {
