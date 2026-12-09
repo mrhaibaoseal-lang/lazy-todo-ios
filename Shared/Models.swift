@@ -44,6 +44,7 @@ final class Note {
     var iconName: String? = nil
     var coverColorKey: String? = nil
     var isScript: Bool = false         // 劇本模式
+    var archived: Bool = false         // 收起來（草稿 3 天沒動、使用者選「收起來」）
 
     init(text: String) {
         self.text = text

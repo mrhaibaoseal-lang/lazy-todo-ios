@@ -324,8 +324,9 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     private func insert(_ type: BlockType) {
         var nb = Block(type)
         if type == .table { nb.rows = [["", ""], ["", ""]] }
+        if type == .cameraPlan { nb.plan = CameraPlan() }
         place([nb])
-        if type != .divider && type != .table && type != .link {
+        if type != .divider && type != .table && type != .link && type != .cameraPlan {
             let nid = nb.id
             DispatchQueue.main.async { focus = blocks.contains { $0.id == nid } ? nid : focus }
         }

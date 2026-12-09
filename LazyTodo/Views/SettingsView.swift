@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Query private var notes: [Note]
     @Query private var todos: [TodoItem]
+    @Query(filter: #Predicate<Note> { $0.archived }) private var archivedNotes: [Note]
 
     @State private var diag = Diagnostics()
     @State private var lastAction = ""
@@ -19,6 +20,11 @@ struct SettingsView: View {
                         DrawerManagerView()
                     } label: {
                         Label("管理抽屜", systemImage: "tray.2")
+                    }
+                    NavigationLink {
+                        ArchivedNotesView()
+                    } label: {
+                        Label("已收起的筆記（\(archivedNotes.count)）", systemImage: "archivebox")
                     }
                     LabeledContent("筆記", value: "\(notes.count) 則")
                     LabeledContent("待辦", value: "\(todos.count) 筆")
@@ -147,5 +153,35 @@ struct DiagRow: View {
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
         }
+    }
+}
+
+struct ArchivedNotesView: View {
+    @Environment(\.modelContext) private var context
+    @Query(filter: #Predicate<Note> { $0.archived }) private var notes: [Note]
+
+    var body: some View {
+        List {
+            if notes.isEmpty {
+                Text("沒有收起來的筆記。草稿放 3 天沒動，會問你還要不要，選「收起來」就會放在這裡。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(notes) { n in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(n.headline.isEmpty ? "（無標題）" : n.headline).lineLimit(1)
+                        Text(n.drawer.displayName).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("拿回來") {
+                        n.archived = false
+                        n.updatedAt = Date()
+                        try? context.save()
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
+        .navigationTitle("已收起")
     }
 }

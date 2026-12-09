@@ -18,6 +18,7 @@ struct TodayView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var clipboardPending = false
+    @EnvironmentObject private var router: AppRouter
 
     private static let clipKey = "lazytodo.lastClipCount"
 
@@ -57,6 +58,9 @@ struct TodayView: View {
             NoteDetailSheet(note: note)
         }
         .onAppear(perform: checkClipboard)
+        .onChange(of: router.quickTick) { _, _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { inputFocused = true }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { checkClipboard() }
         }
@@ -315,8 +319,8 @@ struct TodayView: View {
     /// 每天固定翻同一則：舊的優先（超過一天的），沒有就用全部。
     private var dailyPick: Note? {
         let cal = Calendar.current
-        let old = notes.filter { !cal.isDateInToday($0.createdAt) }
-        let pool = old.isEmpty ? notes : old
+        let old = notes.filter { !$0.archived && !cal.isDateInToday($0.createdAt) }
+        let pool = old.isEmpty ? notes.filter { !$0.archived } : old
         guard !pool.isEmpty else { return nil }
         let dayNumber = cal.ordinality(of: .day, in: .era, for: Date()) ?? 0
         return pool[dayNumber % pool.count]

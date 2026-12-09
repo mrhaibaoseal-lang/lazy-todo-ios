@@ -118,6 +118,8 @@ struct BlockRow: View {
             } else {
                 Label("圖片檔不見了", systemImage: "photo").foregroundStyle(Theme.secondary)
             }
+        case .cameraPlan:
+            CameraPlanBlockView(block: $block)
         case .divider:
             Divider().overlay(Color.white.opacity(0.2)).padding(.vertical, 8)
         case .scene:
@@ -307,6 +309,10 @@ struct ReadOnlyBlocks: View {
             Divider()
         case .image:
             if let n = b.photo { PhotoView(name: n).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)) }
+        case .cameraPlan:
+            if let plan = b.plan {
+                CameraPlanCanvas(plan: .constant(plan))
+            }
         case .table:
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(b.rows.enumerated()), id: \.offset) { _, row in

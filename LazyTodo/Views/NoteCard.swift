@@ -80,7 +80,7 @@ struct DrawerTile: View {
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-            Text("\(drawer.notes.count) 則")
+            Text("\(drawer.notes.filter { !$0.archived }.count) 則")
                 .font(.caption2)
                 .foregroundStyle(Theme.secondary)
         }
