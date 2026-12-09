@@ -22,7 +22,7 @@ struct BlockRow: View {
 
     /// 有文字輸入框的區塊不掛長按選單：長按要留給系統的選字、貼上（格式、移動、刪除改由右邊的把手選單做）。
     /// 只有圖片、機位圖、分隔線、引用這種「沒有打字的地方」的區塊才掛長按選單。
-    private static let menuTypes: Set<BlockType> = [.image, .cameraPlan, .divider, .noteRef]
+    private static let menuTypes: Set<BlockType> = [.image, .icon, .cameraPlan, .divider, .noteRef]
 
     @ViewBuilder
     var body: some View {
@@ -39,6 +39,12 @@ struct BlockRow: View {
 
     @ViewBuilder
     private var menuItems: some View {
+                if block.type == .icon {
+                    Button { showIconPicker = true } label: { Label("更換圖示", systemImage: "face.smiling") }
+                    Button { block.iconSize = 0 } label: { Label("小", systemImage: "textformat.size.smaller") }
+                    Button { block.iconSize = 1 } label: { Label("中", systemImage: "textformat.size") }
+                    Button { block.iconSize = 2 } label: { Label("大", systemImage: "textformat.size.larger") }
+                }
                 if block.type == .image {
                     Button(action: onRecognize) { Label("辨識圖片裡的文字", systemImage: "text.viewfinder") }
                 }
@@ -162,6 +168,15 @@ struct BlockRow: View {
             } else {
                 Label("圖片檔不見了", systemImage: "photo").foregroundStyle(Theme.secondary)
             }
+        case .icon:
+            let side: CGFloat = [56, 96, 168][min(max(block.iconSize ?? 1, 0), 2)]
+            Button { showIconPicker = true } label: {
+                IconView(ref: block.icon, size: side)
+                    .padding(14)
+                    .glass(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("block.icon")
         case .cameraPlan:
             CameraPlanBlockView(block: $block)
         case .storyboard:
@@ -355,6 +370,8 @@ struct ReadOnlyBlocks: View {
             Divider()
         case .image:
             if let n = b.photo { PhotoView(name: n).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)) }
+        case .icon:
+            IconView(ref: b.icon, size: 32)
         case .cameraPlan:
             if let plan = b.plan {
                 CameraPlanCanvas(plan: .constant(plan))
