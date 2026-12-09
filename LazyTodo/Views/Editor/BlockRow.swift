@@ -1,0 +1,315 @@
+import SwiftUI
+import SwiftData
+
+/// 一個區塊的畫面。文字輸入由外面（BlockEditorSurface）處理，這裡只負責長相。
+struct BlockRow: View {
+    @Binding var block: Block
+    let text: Binding<String>
+    var focus: FocusState<UUID?>.Binding
+    var allowSubpage: Bool
+    var onDelete: () -> Void
+    var onMove: (Int) -> Void
+    var onChangeType: (BlockType) -> Void
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contextMenu {
+                Menu("轉成…") {
+                    Button("大標題") { onChangeType(.h1) }
+                    Button("小標題") { onChangeType(.h2) }
+                    Button("文字") { onChangeType(.text) }
+                    Button("項目清單") { onChangeType(.bullet) }
+                    Button("勾選清單") { onChangeType(.todo) }
+                    Button("提示框") { onChangeType(.callout) }
+                }
+                Button { onMove(-1) } label: { Label("上移", systemImage: "arrow.up") }
+                Button { onMove(1) } label: { Label("下移", systemImage: "arrow.down") }
+                Button(role: .destructive, action: onDelete) { Label("刪除區塊", systemImage: "trash") }
+            }
+    }
+
+    private func field(_ prompt: String, font: Font = .body, color: Color = .white) -> some View {
+        TextField(prompt, text: text, axis: .vertical)
+            .font(font)
+            .foregroundStyle(color)
+            .focused(focus, equals: block.id)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch block.type {
+        case .h1:
+            field("大標題", font: .system(size: 28, weight: .bold))
+                .padding(.top, 8)
+        case .h2:
+            field("小標題", font: .system(size: 21, weight: .semibold))
+                .padding(.top, 4)
+        case .text:
+            field("輸入文字，或打「/」插入", font: .body)
+        case .todo:
+            HStack(alignment: .top, spacing: 10) {
+                Button { block.checked.toggle() } label: {
+                    Image(systemName: block.checked ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(block.checked ? Theme.accent : Theme.secondary)
+                }
+                .buttonStyle(.plain)
+                field("待辦", color: block.checked ? Theme.tertiary : .white)
+                    .strikethrough(block.checked)
+            }
+        case .bullet:
+            HStack(alignment: .top, spacing: 10) {
+                Text("•").font(.title3).foregroundStyle(Theme.secondary)
+                field("項目")
+            }
+        case .toggle:
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: 8) {
+                    Button { block.collapsed.toggle() } label: {
+                        Image(systemName: "chevron.right")
+                            .rotationEffect(.degrees(block.collapsed ? 0 : 90))
+                            .foregroundStyle(Theme.secondary)
+                            .frame(width: 20, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    field("收合段落標題", font: .headline)
+                }
+                if !block.collapsed {
+                    TextField("內容", text: $block.body, axis: .vertical)
+                        .foregroundStyle(Theme.secondary)
+                        .padding(.leading, 28)
+                }
+            }
+        case .callout:
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "lightbulb.fill").foregroundStyle(.yellow)
+                field("提示")
+            }
+            .padding(12)
+            .background(Color.yellow.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        case .table:
+            TableBlockView(rows: $block.rows)
+        case .link:
+            LinkBlockView(block: $block)
+        case .subpage:
+            HStack(spacing: 10) {
+                Image(systemName: "doc.text").foregroundStyle(Theme.accent)
+                field("子頁面標題", font: .headline)
+                NavigationLink {
+                    SubpageEditor(block: $block)
+                } label: {
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.secondary)
+                        .frame(width: 32, height: 32)
+                }
+            }
+            .padding(12)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        case .noteRef:
+            RefBlockView(block: block)
+        case .divider:
+            Divider().overlay(Color.white.opacity(0.2)).padding(.vertical, 8)
+        case .scene:
+            field("場景（例如 內・咖啡廳・日）", font: .system(size: 17, weight: .heavy))
+                .padding(.vertical, 6)
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(Theme.accent).frame(width: 3)
+                }
+        case .action:
+            field("動作描述")
+        case .character:
+            field("角色", font: .system(size: 16, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .padding(.top, 8)
+        case .dialogue:
+            field("對白")
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 36)
+        case .transition:
+            field("轉場", color: Theme.secondary)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+// MARK: - 表格
+
+struct TableBlockView: View {
+    @Binding var rows: [[String]]
+
+    private func cell(_ r: Int, _ c: Int) -> Binding<String> {
+        Binding(
+            get: { (r < rows.count && c < rows[r].count) ? rows[r][c] : "" },
+            set: { if r < rows.count && c < rows[r].count { rows[r][c] = $0 } }
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: 1) {
+                ForEach(0..<rows.count, id: \.self) { r in
+                    HStack(spacing: 1) {
+                        ForEach(0..<(rows[r].count), id: \.self) { c in
+                            TextField(r == 0 ? "標題" : "", text: cell(r, c), axis: .vertical)
+                                .font(r == 0 ? .subheadline.weight(.semibold) : .subheadline)
+                                .padding(8)
+                                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                                .background(r == 0 ? Theme.card2 : Theme.card)
+                        }
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            HStack(spacing: 14) {
+                Button {
+                    let n = rows.first?.count ?? 2
+                    rows.append(Array(repeating: "", count: n))
+                } label: { Label("加一列", systemImage: "plus") }
+                Button {
+                    for i in rows.indices { rows[i].append("") }
+                } label: { Label("加一欄", systemImage: "plus") }
+                if rows.count > 1 {
+                    Button { rows.removeLast() } label: { Label("減一列", systemImage: "minus") }
+                }
+                if (rows.first?.count ?? 0) > 1 {
+                    Button {
+                        for i in rows.indices { rows[i].removeLast() }
+                    } label: { Label("減一欄", systemImage: "minus") }
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(Theme.secondary)
+        }
+    }
+}
+
+// MARK: - 網址預覽
+
+struct LinkBlockView: View {
+    @Binding var block: Block
+    @Environment(\.openURL) private var openURL
+
+    private var urlBinding: Binding<String> {
+        Binding(get: { block.url ?? "" }, set: { block.url = $0 })
+    }
+
+    var body: some View {
+        if let s = block.url, let u = URL(string: s), !s.isEmpty {
+            Button { openURL(u) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "link")
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(LinkTools.sourceName(u)).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        Text(s).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(Theme.tertiary)
+                }
+                .padding(12)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        } else {
+            HStack {
+                Image(systemName: "link").foregroundStyle(Theme.secondary)
+                TextField("貼上網址", text: urlBinding)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+            }
+            .padding(12)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
+}
+
+// MARK: - 引用其他筆記
+
+struct RefBlockView: View {
+    let block: Block
+    @Query private var notes: [Note]
+    @State private var opened: Note?
+
+    private var target: Note? { notes.first { $0.id == block.refID } }
+
+    var body: some View {
+        Group {
+            if let n = target {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.turn.down.right").foregroundStyle(n.drawer.tint)
+                        Text(n.headline.isEmpty ? "（無標題）" : n.headline)
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                        Spacer()
+                        Text(block.refMode == "sync" ? "同步" : "連結")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(n.drawer.tint)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(n.drawer.tint.opacity(0.18), in: Capsule())
+                    }
+                    if block.refMode == "sync" {
+                        ReadOnlyBlocks(blocks: n.blocksOrLegacy)
+                    }
+                }
+                .padding(12)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2).fill(n.drawer.tint).frame(width: 3).padding(.vertical, 8)
+                }
+                .onTapGesture { opened = n }
+            } else {
+                Label("找不到被引用的筆記（可能已刪除）", systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(Theme.secondary)
+            }
+        }
+        .sheet(item: $opened) { NoteDetailSheet(note: $0) }
+    }
+}
+
+/// 唯讀顯示一串區塊（同步引用用）。
+struct ReadOnlyBlocks: View {
+    let blocks: [Block]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(blocks) { b in line(b) }
+        }
+    }
+
+    @ViewBuilder
+    private func line(_ b: Block) -> some View {
+        switch b.type {
+        case .h1:
+            Text(b.text).font(.title3.weight(.bold)).foregroundStyle(.white)
+        case .h2, .scene:
+            Text(b.text).font(.headline).foregroundStyle(.white)
+        case .todo:
+            Label(b.text, systemImage: b.checked ? "checkmark.circle.fill" : "circle")
+                .font(.subheadline).foregroundStyle(b.checked ? Theme.tertiary : .white)
+        case .bullet:
+            Text("• " + b.text).font(.subheadline).foregroundStyle(.white)
+        case .divider:
+            Divider()
+        case .table:
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(Array(b.rows.enumerated()), id: \.offset) { _, row in
+                    Text(row.joined(separator: "  |  ")).font(.caption).foregroundStyle(Theme.secondary)
+                }
+            }
+        case .noteRef:
+            Text("↳ 引用：" + b.text).font(.caption).foregroundStyle(Theme.secondary)
+        case .subpage:
+            Label(b.text, systemImage: "doc.text").font(.subheadline).foregroundStyle(.white)
+        case .link:
+            Label(b.url ?? "", systemImage: "link").font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
+        case .toggle:
+            Text(b.text).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+        default:
+            Text(b.text).font(.subheadline).foregroundStyle(.white.opacity(0.9))
+        }
+    }
+}

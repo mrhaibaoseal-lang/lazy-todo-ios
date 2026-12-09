@@ -1,0 +1,136 @@
+import Foundation
+import SwiftData
+
+enum BlockType: String, Codable, CaseIterable {
+    case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider
+    case scene, action, character, dialogue, transition
+}
+
+/// 編輯器的一個區塊。
+struct Block: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var type: BlockType = .text
+    var text = ""
+    var body = ""                 // 收合段落的內容
+    var checked = false
+    var collapsed = false
+    var children: [Block] = []    // 子頁面內容（只開一層）
+    var rows: [[String]] = []     // 表格
+    var refID: UUID? = nil        // 引用的筆記
+    var refMode = "sync"          // link / sync
+    var url: String? = nil
+
+    init(_ type: BlockType = .text, text: String = "") {
+        self.type = type
+        self.text = text
+    }
+
+    /// 複製一份（全部換新 id）。
+    func fresh() -> Block {
+        var b = self
+        b.id = UUID()
+        b.children = children.map { $0.fresh() }
+        return b
+    }
+}
+
+extension Array where Element == Block {
+    var plainText: String {
+        let parts: [String] = compactMap { b in
+            switch b.type {
+            case .divider, .noteRef:
+                return nil
+            case .table:
+                return b.rows.map { $0.joined(separator: " | ") }.joined(separator: "\n")
+            case .toggle:
+                return [b.text, b.body].filter { !$0.isEmpty }.joined(separator: "\n")
+            case .link:
+                return [b.text, b.url ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+            case .subpage:
+                return [b.text, b.children.plainText].filter { !$0.isEmpty }.joined(separator: "\n")
+            default:
+                return b.text
+            }
+        }
+        return parts.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    var todoProgress: (done: Int, total: Int) {
+        let todos = filter { $0.type == .todo }
+        return (todos.filter { $0.checked }.count, todos.count)
+    }
+}
+
+extension Note {
+    var blocks: [Block] {
+        get {
+            guard let d = blocksData else { return [] }
+            return (try? JSONDecoder().decode([Block].self, from: d)) ?? []
+        }
+        set { blocksData = try? JSONEncoder().encode(newValue) }
+    }
+
+    var hasBlocks: Bool { blocksData != nil }
+
+    /// 沒有區塊的舊筆記，把內文轉成文字區塊。
+    var blocksOrLegacy: [Block] {
+        if hasBlocks { return blocks }
+        return bodyText.components(separatedBy: "\n").filter { !$0.isEmpty }.map { Block(.text, text: $0) }
+    }
+}
+
+enum ReferenceIndex {
+    /// 哪些筆記引用了這則筆記。
+    static func referencing(_ note: Note, in notes: [Note]) -> [Note] {
+        notes.filter { $0.id != note.id && $0.hasBlocks && contains($0.blocks, note.id) }
+    }
+
+    private static func contains(_ blocks: [Block], _ id: UUID) -> Bool {
+        blocks.contains { ($0.type == .noteRef && $0.refID == id) || contains($0.children, id) }
+    }
+}
+
+/// 範本：新增筆記時先選。
+struct NoteTemplate: Identifiable {
+    let id: String
+    let name: String
+    let icon: String
+    let summary: String
+    let drawerNames: [String]      // 在這些抽屜新增時會被推薦
+    var isScript = false
+    let make: () -> [Block]
+
+    static let all: [NoteTemplate] = [
+        NoteTemplate(id: "shoot", name: "拍片企劃", icon: "film", summary: "拍攝日期、器材單、機位、分鏡",
+                     drawerNames: ["拍片"]) {
+            [Block(.h2, text: "拍攝日期"), Block(.text),
+             Block(.h2, text: "器材單"), Block(.todo), Block(.todo), Block(.todo),
+             Block(.h2, text: "機位與分鏡"), Block(.text)]
+        },
+        NoteTemplate(id: "script", name: "劇本", icon: "text.alignleft", summary: "場景、動作、角色、對白，按 Enter 自動換格式",
+                     drawerNames: ["拍片"], isScript: true) {
+            [Block(.scene)]
+        },
+        NoteTemplate(id: "class", name: "課堂筆記", icon: "graduationcap", summary: "科目、日期、重點、考試範圍",
+                     drawerNames: ["期限"]) {
+            [Block(.h2, text: "科目"), Block(.text),
+             Block(.h2, text: "日期"), Block(.text),
+             Block(.h2, text: "重點"), Block(.bullet), Block(.bullet),
+             Block(.h2, text: "考試範圍"), Block(.text)]
+        },
+        NoteTemplate(id: "idea", name: "點子整理", icon: "lightbulb", summary: "一句話、為什麼、下一步",
+                     drawerNames: ["靈感", "技巧", "草稿"]) {
+            [Block(.h2, text: "一句話"), Block(.text),
+             Block(.h2, text: "為什麼"), Block(.text),
+             Block(.h2, text: "下一步"), Block(.todo)]
+        },
+        NoteTemplate(id: "list", name: "清單", icon: "checklist", summary: "圓形勾選，附進度",
+                     drawerNames: ["要買", "想去想吃"]) {
+            [Block(.todo), Block(.todo), Block(.todo)]
+        },
+        NoteTemplate(id: "blank", name: "空白", icon: "square.and.pencil", summary: "直接開始寫",
+                     drawerNames: []) {
+            [Block(.text)]
+        },
+    ]
+}

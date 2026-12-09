@@ -3,6 +3,7 @@ name: Build unsigned IPA
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -38,6 +39,7 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$ARCHIVE_PATH" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
@@ -92,6 +94,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish to private Feather source
+        if: github.event_name != 'pull_request'
         uses: mrhaibaoseal-lang/feather-source@main
         with:
           ipa: LazyTodo-unsigned.ipa

@@ -15,7 +15,7 @@
 - 兩個 target：
   - `LazyTodo`（App），Bundle ID `com.mrhai.lazytodo`
   - `LazyTodoWidget`（Widget Extension），Bundle ID `com.mrhai.lazytodo.widget`
-- App Group：`group.com.mrhai.lazytodo`，兩個 target 的 entitlements 都要有
+- App Group：`group.81c139ae9a27a7f8.1（程式會依序試 .1～.5）`，兩個 target 的 entitlements 都要有
 - 資料：用 `UserDefaults(suiteName:)` 存一個 JSON 字串陣列。試水溫版不用 SwiftData
 
 ## App 畫面（一頁就好，文字用繁體中文）
