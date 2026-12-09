@@ -30,6 +30,15 @@
   - 沒在實機驗證：控制中心按鈕在 Feather 重簽後是否出現、PNG 匯出、分鏡草圖手感。
   - 自訂範本限制：只能「從筆記存成」，要修改既有範本＝重存一份再刪舊的；內建範本不能改或隱藏；圖片不進範本。
 
+- **第 6 階段 圖示改版（同在 PR #5，CI 編譯成功）**：
+  - 素材：`Assets/Icons.xcassets`（Fluent Emoji 3D 50 個，MIT，來源 npm `@lobehub/fluent-emoji-3d`；Simple Icons 24 個 App 圖示，CC0，做成圓角方塊）由三個 target 共用；`Assets/AppIcons.xcassets`（一般／深色／黑白 App 圖示，圖形 A「疊卡＋勾」，用腳本產生，主圖也複製到 `Assets/AppIcon-1024.png` 給 Feather 來源）。素材清單在 `Shared/IconCatalog.swift`。
+  - `Shared/Icons.swift`：IconRef 字串（`emoji:`／`app:`／`img:`／`sf:`，沒前綴的舊資料當系統符號）、`IconView`、`IconStore`（上傳與自己畫的圖示存 App Group `Icons/`）、`AppSource`（依網址認出來源 App）。預設抽屜自動從舊 SF 符號遷移成立體圖示。
+  - 日期列 W3（玻璃方塊、今天橘框、底下三格忙碌條）；抽屜卡淡色半透明底；空狀態用立體圖示。
+  - 共用圖示挑選器 `Views/IconPicker/`：圖示庫（分類＋搜尋）／App／上傳（相簿、相機、檔案；Vision 主體擷取自動去背）／自己畫（點格畫布、7 色、粗細、橡皮擦、復原、自動美化成貼紙）。
+  - 已套用：抽屜、筆記標題圖示與封面（純色／大張圖示／照片）、子頁面、機位圖自訂道具、自訂範本（長按換圖示）、設定換 App 圖示配色（`setAlternateIconName`）；筆記卡左下角自動標來源 App，筆記頁可依來源篩選。
+  - 沒套用：待辦分組（還沒有這個功能）、小工具另外指定圖示（目前用抽屜圖示）。
+  - 沒在實機驗證：自動去背（模擬器不支援）、換 App 圖示、相機權限、舊資料遷移。
+
 ## 下一階段（建議順序）
 1. （已完成，見上）分享選單、照片、OCR。
 2. （已完成，見上）小工具、回顧機制、機位圖。
