@@ -39,9 +39,10 @@ struct RootView: View {
         if url.isFileURL {
             guard url.pathExtension.lowercased() == "pdf" else { return }
             Task {
-                let note = await PDFImport.importFile(url, context: context)
-                router.tab = 1
-                openedNote = note
+                if case .success(let note) = await PDFImport.importFile(url, context: context) {
+                    router.tab = 1
+                    openedNote = note
+                }
             }
             return
         }

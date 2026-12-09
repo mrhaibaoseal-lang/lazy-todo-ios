@@ -17,6 +17,7 @@ struct ProjectDetailView: View {
     @State private var editingNote: Note?
     @State private var confirmDelete = false
     @State private var showPDFImporter = false
+    @State private var importError: String?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -60,9 +61,14 @@ struct ProjectDetailView: View {
             }
         }
         .fileImporter(isPresented: $showPDFImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result else { return }
-            Task { for u in urls { _ = await PDFImport.importFile(u, project: project, context: context) } }
+            Task {
+                let r = await PDFImport.handle(result, project: project, context: context)
+                importError = r.error
+            }
         }
+        .alert("PDF 匯入失敗", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+            Button("好") { importError = nil }
+        } message: { Text(importError ?? "") }
         .sheet(isPresented: $showPaste) { SchedulePasteSheet(project: project) }
         .sheet(isPresented: $showEdit) { NewProjectSheet(project: project) }
         .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
