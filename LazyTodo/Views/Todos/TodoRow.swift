@@ -19,6 +19,8 @@ struct TodoRow: View {
                     .foregroundStyle(todo.isDone ? Color.green : (todo.isFlagged ? Color.orange : Theme.secondary))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(todo.isDone ? "取消完成" : "完成")
+            .accessibilityIdentifier("todo.toggle")
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {

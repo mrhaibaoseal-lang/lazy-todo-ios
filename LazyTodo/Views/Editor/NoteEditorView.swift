@@ -236,6 +236,7 @@ struct NoteEditorView: View {
                 TextField("標題", text: $title, axis: .vertical)
                     .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(.white)
+                    .accessibilityIdentifier("editor.title")
             }
             chips
         }

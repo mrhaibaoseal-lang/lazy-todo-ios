@@ -338,6 +338,7 @@ struct NotesView: View {
                 .shadow(color: .black.opacity(0.5), radius: 12, y: 6)
         }
         .accessibilityLabel("新增")
+        .accessibilityIdentifier("notes.add")
         .padding(.trailing, 18)
         .padding(.bottom, 16)
     }

@@ -40,7 +40,10 @@ targets:
         embed: true
       - target: LazyTodoShare
         embed: true
-    scheme: {}
+    scheme:
+      testTargets:
+        - LazyTodoTests
+        - LazyTodoUITests
 
   LazyTodoWidget:
     type: app-extension
@@ -75,3 +78,31 @@ targets:
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+
+  # 單元測試：日期解析、日期表比對、聰明輸入（跑在 App 裡，用 @testable import）
+  LazyTodoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: LazyTodoTests
+    dependencies:
+      - target: LazyTodo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mrhai.lazytodo.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+
+  # 介面測試：在 iPhone 模擬器上點 App（只在 CI 跑，不進 IPA）
+  LazyTodoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: LazyTodoUITests
+    dependencies:
+      - target: LazyTodo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mrhai.lazytodo.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic

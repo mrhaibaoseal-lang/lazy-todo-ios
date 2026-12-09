@@ -78,10 +78,13 @@
   - 不要加新功能；改完 push PR，CI 過就合併發佈（使用者已同意）。
 - **排版做完後**：加雲端自動測試（macOS runner 的 iPhone 模擬器跑 XCUITest：新增筆記、打字、完成／返回後內容還在、刪除不閃退、長按選單、日期表；加 DateParser／ScheduleDiff／TodoInput 單元測試），測試沒過不發佈。使用者同意排在排版之後。
 
-## 下一個工作串：雲端自動測試（排版 PR #15 合併發佈後開工，建議 Opus 規劃＋Sonnet 實作）
-- 範圍：macOS runner 的 iPhone 模擬器跑 XCUITest——新增筆記、打字、完成／返回後內容還在、刪除不閃退、長按選單、日期表（新增／點日期改）、筆記頁卡片／清單切換、右下角＋選單、專案橫滑卡進專案頁；另加 DateParser／ScheduleDiff／TodoInput 單元測試。
-- 測試沒過不發佈（build.yml 在發佈前加測試 job）。模擬器取代不了實機的部分（分享選單、OCR 記憶體、注音輸入法）照舊靠使用者實機回報。
-- 不加新功能。
+## 雲端自動測試（2026-12-10，分支 claude/project-thread-4z45ai）
+- `build.yml` 在打包前先跑 `xcodebuild test`（macOS runner 的 iPhone 模擬器，自動挑第一支可用的 iPhone）；測試沒過就停，不打包、不發佈到 Feather。測試結果（.xcresult）固定上傳成 artifact `test-results`。
+- 單元測試 `LazyTodoTests/`：DateParser、TodoInput／RepeatRule、ScheduleParser／ScheduleDiff（固定「現在」＝2026-12-09，不隨日期變動）。
+- 介面測試 `LazyTodoUITests/`：四個分頁切換、今日丟一則筆記→筆記頁出現→重開還在、開筆記打字→按完成→再開還在、改標題、長按選單＋刪除、卡片／清單切換、＋選單開機位圖、新增待辦→完成→重開還在、有日期短句變待辦。
+- 為了讓測試找得到元件，加了幾個 `accessibilityIdentifier`（today.input／today.send／todos.input／todos.send／todo.toggle／notes.add／editor.title／block.field），沒有改任何功能。
+- 沒做／要靠實機：分享選單、OCR 記憶體、注音輸入法、通知、小工具、日期表貼上畫面的點擊（日期表邏輯有單元測試）。
+- 測試是在沒有 Mac 的情況下寫的，第一次跑可能要依 CI 失敗訊息調整找元件的方式。
 
 ## 下一階段（建議順序）
 1. （已完成，見上）分享選單、照片、OCR。
