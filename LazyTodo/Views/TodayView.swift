@@ -15,6 +15,8 @@ struct TodayView: View {
     @State private var input = ""
     @State private var toast: Toast?
     @State private var detailNote: Note?
+    @State private var detailTodo: TodoItem?
+    @State private var editingNote: Note?
     @State private var showSettings = false
     @FocusState private var inputFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -62,6 +64,8 @@ struct TodayView: View {
             NoteDetailSheet(note: note)
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(item: $detailTodo) { TodoDetailSheet(todo: $0) }
+        .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
         .onAppear(perform: checkClipboard)
         .onChange(of: router.quickTick) { _, _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { inputFocused = true }
@@ -334,10 +338,9 @@ struct TodayView: View {
                             TodoCard(todo: todo) {
                                 toggle(todo)
                             } onDelete: {
-                                context.delete(todo)
-                                try? context.save()
-                                WidgetSync.refresh(context)
+                                TodoOps.delete(todo, in: context)
                             }
+                            .onTapGesture { detailTodo = todo }
                         }
                     }
                 }
@@ -453,7 +456,9 @@ struct TodayView: View {
                 Text("今天翻到一則")
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
-                Button { detailNote = pick } label: {
+                Button {
+                    if pick.kindRaw == "url" || pick.kindRaw == "pdf" { detailNote = pick } else { editingNote = pick }
+                } label: {
                     NoteCard(note: pick)
                 }
                 .buttonStyle(.plain)
@@ -516,6 +521,7 @@ struct TodoCard: View {
         .frame(width: 160, height: 120, alignment: .topLeading)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .contextMenu {
+            Button(action: onToggle) { Label(todo.isDone ? "取消完成" : "完成", systemImage: "checkmark.circle") }
             Button(role: .destructive, action: onDelete) { Label("刪除", systemImage: "trash") }
         }
     }

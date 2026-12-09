@@ -24,6 +24,14 @@ struct ProjectDetailView: View {
     @State private var addingMilestone = false
 
     var body: some View {
+        if project.isGone {
+            Color.clear.onAppear { dismiss() }
+        } else {
+            mainBody
+        }
+    }
+
+    private var mainBody: some View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -93,10 +101,14 @@ struct ProjectDetailView: View {
         .sheet(isPresented: $addingMilestone) { MilestoneEditSheet(project: project, milestone: nil) }
         .confirmationDialog("刪除這個專案？裡面的筆記會保留。", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("刪除專案", role: .destructive) {
-                context.delete(project)
-                try? context.save()
-                Task { await ReviewScheduler.reschedule(context) }
+                let p = project, ctx = context
                 dismiss()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    guard !p.isGone else { return }
+                    ctx.delete(p)
+                    try? ctx.save()
+                    Task { await ReviewScheduler.reschedule(ctx) }
+                }
             }
         }
     }
