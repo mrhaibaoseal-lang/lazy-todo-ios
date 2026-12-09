@@ -2,6 +2,7 @@ import UIKit
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
+import PDFKit
 
 /// 分享選單：IG、Threads、網頁、文字、截圖／照片「分享 → 懶人待辦」。
 @objc(ShareViewController)
@@ -39,6 +40,10 @@ final class ShareModel: ObservableObject {
     @Published var userNote = ""
 
     private var imageDatas: [Data] = []
+    @Published var pdfData: Data?
+    @Published var pdfTitle = ""
+    @Published var pdfThumb: UIImage?
+    @Published var pdfPages = 0
     private var ocrText = ""
 
     init(extensionContext: NSExtensionContext?) {
@@ -62,7 +67,16 @@ final class ShareModel: ObservableObject {
         for item in items {
             if let t = item.attributedContentText?.string, !t.isEmpty, sharedText.isEmpty { sharedText = t }
             for provider in item.attachments ?? [] {
-                if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
+                    if pdfData == nil, let (d, title) = await loadPDF(provider) {
+                        pdfData = d
+                        pdfTitle = title
+                        if let doc = PDFDocument(data: d) {
+                            pdfPages = doc.pageCount
+                            pdfThumb = doc.page(at: 0)?.thumbnail(of: CGSize(width: 300, height: 420), for: .mediaBox)
+                        }
+                    }
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                     if let d = await loadData(provider, UTType.image.identifier), imageDatas.count < 4 {
                         imageDatas.append(d)
                         if let thumb = PhotoStore.downsample(d, maxPixel: 600) { images.append(thumb) }
@@ -82,9 +96,23 @@ final class ShareModel: ObservableObject {
             ocrText = await OCR.recognize(img)
         }
 
-        let guessSource = [sharedText, url?.absoluteString ?? "", ocrText].joined(separator: "\n")
+        var pdfText = ""
+        if let d = pdfData, let doc = PDFDocument(data: d) {
+            pdfText = pdfTitle + "\n" + String((doc.string ?? "").prefix(2000))
+        }
+        let guessSource = [sharedText, url?.absoluteString ?? "", ocrText, pdfText].joined(separator: "\n")
         chosenDrawerID = DrawerGuesser.guess(text: guessSource, url: url, drawers: drawers)?.id
         isLoading = false
+    }
+
+    private func loadPDF(_ p: NSItemProvider) async -> (Data, String)? {
+        await withCheckedContinuation { cont in
+            p.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, _ in
+                guard let url, let d = try? Data(contentsOf: url) else { cont.resume(returning: nil); return }
+                let title = (p.suggestedName ?? url.deletingPathExtension().lastPathComponent)
+                cont.resume(returning: (d, title))
+            }
+        }
     }
 
     private func loadURL(_ p: NSItemProvider) async -> URL? {
@@ -129,7 +157,12 @@ final class ShareModel: ObservableObject {
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
 
-        if !imageDatas.isEmpty {
+        if let pdf = pdfData {
+            let title = pdfTitle.isEmpty ? "PDF" : pdfTitle
+            let body = [userNote, sharedText].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
+            let outcome = await Capture.savePDF(pdf, title: title, drawer: drawer, project: project, allowOCR: false, in: context)
+            if let note = outcome.note, !body.isEmpty { note.text += "\n" + body; try? context.save() }
+        } else if !imageDatas.isEmpty {
             let outcome = await Capture.savePhotos(imageDatas, extraText: text, drawer: drawer, in: context)
             if let project, let note = outcome.note {
                 note.project = project
@@ -197,6 +230,18 @@ struct ShareView: View {
     @ViewBuilder
     private var preview: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if model.pdfData != nil {
+                HStack(spacing: 12) {
+                    if let t = model.pdfThumb {
+                        Image(uiImage: t).resizable().scaledToFit().frame(height: 110)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(model.pdfTitle.isEmpty ? "PDF" : model.pdfTitle).font(.subheadline.weight(.semibold))
+                        Text("\(model.pdfPages) 頁・會存在手機裡，抽出文字讓它能搜尋").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
             if !model.images.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {

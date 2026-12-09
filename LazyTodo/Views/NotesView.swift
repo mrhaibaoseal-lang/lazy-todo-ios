@@ -20,6 +20,8 @@ struct NotesView: View {
     @State private var showNew = false
     @State private var editingNote: Note?
     @State private var showDrawers = false
+    @State private var showPDFImporter = false
+    @State private var importing = false
 
     private var sources: [String] {
         Array(Set(notes.filter { !$0.archived }.compactMap { $0.sourceSlug })).sorted()
@@ -66,10 +68,24 @@ struct NotesView: View {
                     Button { showDrawers = true } label: { Image(systemName: "tray.2") }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNew = true } label: { Image(systemName: "plus.circle.fill") }
+                    Menu {
+                        Button { showNew = true } label: { Label("新增筆記", systemImage: "square.and.pencil") }
+                        Button { showPDFImporter = true } label: { Label("匯入 PDF", systemImage: "doc.badge.plus") }
+                    } label: { Image(systemName: "plus.circle.fill") }
                 }
             }
         }
+        .fileImporter(isPresented: $showPDFImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            importing = true
+            Task {
+                var last: Note?
+                for u in urls { last = await PDFImport.importFile(u, context: context) ?? last }
+                importing = false
+                if urls.count == 1 { detailNote = last }
+            }
+        }
+        .overlay { if importing { ProgressView("匯入 PDF…").padding(20).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
         .sheet(item: $detailNote) { NoteDetailSheet(note: $0) }
         .sheet(isPresented: $showNew) {
             TemplatePickerSheet(drawer: drawers.first { $0.id == filterDrawerID }) { note in

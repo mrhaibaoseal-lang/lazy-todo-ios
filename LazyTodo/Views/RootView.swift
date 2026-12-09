@@ -28,11 +28,23 @@ struct RootView: View {
             if phase == .active || phase == .background {
                 Task { await ReviewScheduler.reschedule(context) }
             }
+            if phase == .active {
+                Task { await Capture.finishPendingPDFOCR(in: context) }
+            }
         }
         .sheet(item: $openedNote) { NoteDetailSheet(note: $0) }
     }
 
     private func handle(_ url: URL) {
+        if url.isFileURL {
+            guard url.pathExtension.lowercased() == "pdf" else { return }
+            Task {
+                let note = await PDFImport.importFile(url, context: context)
+                router.tab = 1
+                openedNote = note
+            }
+            return
+        }
         guard url.scheme == "lazytodo" else { return }
         switch url.host {
         case "quick":

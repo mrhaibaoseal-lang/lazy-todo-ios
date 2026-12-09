@@ -16,6 +16,7 @@ struct ProjectDetailView: View {
     @State private var showEdit = false
     @State private var editingNote: Note?
     @State private var confirmDelete = false
+    @State private var showPDFImporter = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -57,6 +58,10 @@ struct ProjectDetailView: View {
                     Button(role: .destructive) { confirmDelete = true } label: { Label("刪除專案", systemImage: "trash") }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
+        }
+        .fileImporter(isPresented: $showPDFImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            Task { for u in urls { _ = await PDFImport.importFile(u, project: project, context: context) } }
         }
         .sheet(isPresented: $showPaste) { SchedulePasteSheet(project: project) }
         .sheet(isPresented: $showEdit) { NewProjectSheet(project: project) }
@@ -304,6 +309,7 @@ struct ProjectDetailView: View {
                     .padding(.horizontal, 14).padding(.vertical, 10)
             }
             Menu {
+                Button { showPDFImporter = true } label: { Label("匯入 PDF", systemImage: "doc.richtext") }
                 Button { newNote(template: NoteTemplate.all.first { $0.id == "blank" }!) } label: { Label("空白筆記", systemImage: "doc") }
                 ForEach(NoteTemplate.all.filter { $0.id != "blank" }) { t in
                     Button { newNote(template: t) } label: { Text(t.name) }
