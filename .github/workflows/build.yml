@@ -62,6 +62,14 @@ jobs:
           echo "== appex Info.plist =="
           plutil -p "$APPEX/Info.plist"
           echo "✅ 小工具已內嵌"
+          SHARE="$APP_PATH/PlugIns/LazyTodoShare.appex"
+          if [ ! -d "$SHARE" ] || [ ! -f "$SHARE/LazyTodoShare" ]; then
+            echo "::error::LazyTodoShare.appex 不在 LazyTodo.app/PlugIns 裡（分享選單沒有被內嵌）"
+            ls -la "$APP_PATH/PlugIns" || true
+            exit 1
+          fi
+          plutil -p "$SHARE/Info.plist"
+          echo "✅ 分享選單已內嵌"
 
       # 因為 CODE_SIGNING_ALLOWED=NO，Xcode 不會把 entitlements 放進執行檔。
       # 這裡用「臨時簽名」（ad-hoc，不需要任何憑證）把 entitlements 帶進去，
@@ -71,11 +79,15 @@ jobs:
           set -e
           APPEX="$APP_PATH/PlugIns/LazyTodoWidget.appex"
           codesign --force --sign - --entitlements Config/LazyTodoWidget.entitlements "$APPEX"
+          SHARE="$APP_PATH/PlugIns/LazyTodoShare.appex"
+          codesign --force --sign - --entitlements Config/LazyTodoShare.entitlements "$SHARE"
           codesign --force --sign - --entitlements Config/LazyTodo.entitlements "$APP_PATH"
           echo "== App entitlements =="
           codesign -d --entitlements - "$APP_PATH"
           echo "== Widget entitlements =="
           codesign -d --entitlements - "$APPEX"
+          echo "== Share entitlements =="
+          codesign -d --entitlements - "$SHARE"
 
       - name: Package IPA
         run: |

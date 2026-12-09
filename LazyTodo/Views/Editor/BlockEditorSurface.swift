@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import PhotosUI
 
 /// 區塊編輯器的主體：捲動區（標題區＋區塊列＋底部）、鍵盤上方玻璃工具列、插入面板、引用筆記選擇。
 struct BlockEditorSurface<Header: View, Footer: View>: View {
@@ -15,6 +16,9 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     @State private var showRefPicker = false
     @State private var openRefAfterInsert = false
     @State private var pendingTarget: UUID?
+    @State private var showPhotoPicker = false
+    @State private var openPhotoAfterInsert = false
+    @State private var photoItems: [PhotosPickerItem] = []
 
     var body: some View {
         ScrollView {
@@ -32,7 +36,8 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                                 allowSubpage: allowSubpage,
                                 onDelete: { delete(id) },
                                 onMove: { move(id, by: $0) },
-                                onChangeType: { setType($0, for: id) }
+                                onChangeType: { setType($0, for: id) },
+                                onRecognize: { recognize(id) }
                             )
                             Image(systemName: "line.3.horizontal")
                                 .font(.caption)
@@ -70,9 +75,13 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                 openRefAfterInsert = false
                 showRefPicker = true
             }
+            if openPhotoAfterInsert {
+                openPhotoAfterInsert = false
+                showPhotoPicker = true
+            }
         }) {
             InsertPanel(allowSubpage: allowSubpage, isScript: isScript) { type in
-                if type == .noteRef { openRefAfterInsert = true } else { insert(type) }
+                if type == .noteRef { openRefAfterInsert = true } else if type == .image { openPhotoAfterInsert = true } else { insert(type) }
                 showInsert = false
             }
             .presentationDetents([.medium])
@@ -83,6 +92,11 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                 applyRef(note, mode: mode)
                 showRefPicker = false
             }
+        }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems, maxSelectionCount: 4, matching: .images)
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
+            Task { await addPhotos(items) }
         }
         .onAppear {
             if blocks.isEmpty { blocks = [Block(isScript ? .scene : .text)] }
@@ -118,6 +132,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                     } label: { toolIcon("textformat") }
                     Button { setType(.todo) } label: { toolIcon("checkmark.circle") }
                     Button { pendingTarget = focus; insert(.table) } label: { toolIcon("tablecells") }
+                    Button { pendingTarget = focus; showPhotoPicker = true } label: { toolIcon("photo") }
                     Button { pendingTarget = focus; showRefPicker = true } label: { toolIcon("at") }
                     Spacer(minLength: 0)
                     Button { focus = nil } label: { toolIcon("keyboard.chevron.compact.down") }
@@ -313,6 +328,29 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
         if type != .divider && type != .table && type != .link {
             let nid = nb.id
             DispatchQueue.main.async { focus = blocks.contains { $0.id == nid } ? nid : focus }
+        }
+    }
+
+    private func addPhotos(_ items: [PhotosPickerItem]) async {
+        var new: [Block] = []
+        for item in items {
+            if let data = try? await item.loadTransferable(type: Data.self), let name = PhotoStore.save(data: data) {
+                var b = Block(.image)
+                b.photo = name
+                new.append(b)
+            }
+        }
+        photoItems = []
+        place(new)
+    }
+
+    /// 辨識圖片區塊裡的文字，加在圖片後面。
+    private func recognize(_ id: UUID) {
+        guard let i = index(id), let name = blocks[i].photo, let img = PhotoStore.load(name) else { return }
+        Task {
+            let text = await OCR.recognize(img)
+            guard !text.isEmpty, let j = index(id) else { return }
+            blocks.insert(Block(.text, text: text), at: j + 1)
         }
     }
 

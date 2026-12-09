@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 enum BlockType: String, Codable, CaseIterable {
-    case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider
+    case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image
     case scene, action, character, dialogue, transition
 }
 
@@ -19,6 +19,7 @@ struct Block: Codable, Identifiable, Equatable {
     var refID: UUID? = nil        // 引用的筆記
     var refMode = "sync"          // link / sync
     var url: String? = nil
+    var photo: String? = nil      // 圖片區塊的檔名
 
     init(_ type: BlockType = .text, text: String = "") {
         self.type = type

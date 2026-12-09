@@ -27,6 +27,10 @@ struct NoteDetailSheet: View {
                             .foregroundStyle(.white)
                         ReadOnlyBlocks(blocks: note.blocks)
                     } else {
+                        ForEach(note.photoFileNames, id: \.self) { n in
+                            PhotoView(name: n, thumb: false)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
                         TextField("寫點什麼…", text: $note.text, axis: .vertical)
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(.white)
@@ -85,6 +89,7 @@ struct NoteDetailSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .confirmationDialog("確定刪除這則筆記？", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("刪除", role: .destructive) {
+                    note.removeUnusedPhotos(in: context)
                     context.delete(note)
                     try? context.save()
                     dismiss()

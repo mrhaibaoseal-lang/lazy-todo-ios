@@ -84,3 +84,59 @@ enum Capture {
         return outcome
     }
 }
+
+extension Capture {
+    /// 網址筆記：補上網頁標題和縮圖（抓不到就算了）。
+    @MainActor
+    static func enrich(_ note: Note, in context: ModelContext) async {
+        guard let url = note.url else { return }
+        let meta = await LinkMeta.fetch(url)
+        if let t = meta.title, !t.isEmpty, t.lowercased() != "instagram" { note.linkTitle = t }
+        if let d = meta.image, note.photoFileNames.isEmpty, let name = PhotoStore.save(data: d) {
+            note.photoFileNames = [name]
+        }
+        try? context.save()
+    }
+
+    /// 照片（截圖）進來：存檔、辨識文字、用文字猜抽屜；文字裡有日期就自動變待辦。最多 4 張。
+    @MainActor
+    @discardableResult
+    static func savePhotos(_ datas: [Data], extraText: String = "", drawer: Drawer? = nil, in context: ModelContext) async -> CaptureOutcome {
+        var names: [String] = []
+        var ocrParts: [String] = []
+        for d in datas.prefix(4) {
+            guard let name = PhotoStore.save(data: d) else { continue }
+            names.append(name)
+            if let img = PhotoStore.load(name) {
+                let t = await OCR.recognize(img)
+                if !t.isEmpty { ocrParts.append(t) }
+            }
+        }
+        guard !names.isEmpty else { return CaptureOutcome() }
+
+        let text = ([extraText] + ocrParts)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+
+        let drawers = (try? context.fetch(FetchDescriptor<Drawer>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
+        let note = Note(text: text)
+        context.insert(note)
+        note.kindRaw = "photo"
+        note.photoFileNames = names
+        note.drawer = drawer ?? DrawerGuesser.guess(text: text, url: nil, drawers: drawers)
+
+        var outcome = CaptureOutcome(note: note, todo: nil)
+        if let parsed = DateParser.parse(text) {
+            let first = text.components(separatedBy: .newlines).first ?? "照片"
+            let todo = TodoItem(title: String(first.prefix(40)), dueDate: parsed.date, hasTime: parsed.hasTime)
+            todo.sourceNoteID = note.id
+            context.insert(todo)
+            note.dueDate = parsed.date
+            note.convertedToTodo = true
+            outcome.todo = todo
+        }
+        try? context.save()
+        return outcome
+    }
+}
