@@ -53,6 +53,12 @@
 - **待辦獨立頁＋整月行事曆（2026-12-09 規劃定案；PR①＝資料＋待辦頁＋詳情＋四分頁已實作，PR②＝整月行事曆）**：規格見 `正式版計畫.md` 最後一節「待辦獨立頁＋整月行事曆」，草稿 https://claude.ai/artifact/5nGW5a13yw8DqkLsmZmjAq 。底部改四分頁（今日／待辦／行事曆／筆記），設定移到今日頁右上角。先做「第一批」；iPhone 行事曆不做。
   - PR① 實作重點：`Shared/TodoModels.swift`（TodoList、RepeatRule、子項目）、`Shared/TodoInput.swift`（每週一／#清單／!）、`LazyTodo/TodoOps.swift`（完成會產生下一次重複、延一天）、`Views/Todos/`。分頁編號改用 `AppRouter.today/todos/calendar/notes`（0/1/2/3）；設定改成今日頁右上角齒輪（sheet）。限制：沒在實機驗證；重複待辦取消完成不會刪掉已產生的下一次；清單只能新增、刪除（長按膠囊），改名顏色的 `TodoListEditSheet(list:)` 已寫好但還沒接入口。建議拆兩個 PR：①資料（TodoItem 新欄位、TodoList、重複、解析）＋待辦頁＋詳情＋四分頁；②行事曆頁。
 
+## 電腦版（2026-12-10 規劃定案，尚未開工）
+- 規格：`正式版計畫.md` 最後一節「電腦版（Windows）＋手機電腦同步」；草稿 W1～W10 https://claude.ai/artifact/FDKDHNjYxJCCxtcMMi458w
+- 技術：WinUI 3＋C#（`windows/`，CI windows-latest 打包免安裝 zip）；同步用 Cloudflare Workers＋D1＋R2（`cloud/`），私人同步金鑰；FlareStore 沒有 CloudKit。
+- 下一步：階段 0 雲端＋階段 1 iPhone 同步（同步引擎與衝突處理，建議 Opus）；使用者要先在 Cloudflare 建 API Token 放進 repo Secrets。
+- 之後階段 2～5 介面開發建議 Sonnet。
+
 ## 下一階段（建議順序）
 1. （已完成，見上）分享選單、照片、OCR。
 2. （已完成，見上）小工具、回顧機制、機位圖。
