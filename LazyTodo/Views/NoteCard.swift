@@ -20,6 +20,19 @@ struct NoteCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
+            if note.kindRaw == "pdf" {
+                if let n = note.pdfFileName, let img = PDFStore.thumbnail(n) {
+                    Image(uiImage: img).resizable().scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                HStack(spacing: 4) {
+                    Image(systemName: "doc.richtext").font(.caption2)
+                    Text(note.pdfPages > 0 ? "PDF・\(note.pdfPages) 頁" : "PDF").font(.caption2)
+                    if note.pdfOCRPending { Text("辨識中").font(.caption2).foregroundStyle(.yellow) }
+                }
+                .foregroundStyle(Theme.secondary)
+            }
+
             if note.kindRaw == "url" {
                 HStack(spacing: 4) {
                     Image(systemName: "link").font(.caption2)

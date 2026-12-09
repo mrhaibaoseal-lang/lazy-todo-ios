@@ -29,7 +29,7 @@ final class Drawer {
 final class Note {
     var id: UUID = UUID()
     var text: String = ""
-    var kindRaw: String = "text"       // text / url / photo
+    var kindRaw: String = "text"       // text / url / photo / pdf
     var urlString: String? = nil
     var linkTitle: String? = nil
     var sourceName: String? = nil      // Instagram / Threads / 網頁…
@@ -48,6 +48,9 @@ final class Note {
     var coverStyle: String? = nil      // color / icon / photo
     var coverPhoto: String? = nil
     var project: Project? = nil        // 這則筆記是為了哪個專案
+    var pdfFileName: String? = nil     // PDF 筆記的檔名（App Group 的 PDFs 資料夾）
+    var pdfPages: Int = 0
+    var pdfOCRPending: Bool = false    // 掃描檔還沒做文字辨識
 
     init(text: String) {
         self.text = text
@@ -94,6 +97,7 @@ extension Note {
 
     /// 卡片內文：標題之外的其餘文字（網址本身不重複顯示）。
     var bodyText: String {
+        if kindRaw == "pdf" { return "" }
         var rest = lines
         if linkTitle == nil || linkTitle?.isEmpty == true { rest = Array(rest.dropFirst()) }
         if let u = urlString { rest.removeAll { $0 == u } }

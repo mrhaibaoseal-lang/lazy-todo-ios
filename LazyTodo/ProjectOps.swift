@@ -116,6 +116,10 @@ enum ProjectOps {
     static func section(for note: Note, kind: ProjectKind) -> Int {
         let blocks = note.blocks
         func has(_ t: BlockType) -> Bool { blocks.contains { $0.type == t } }
+        if note.kindRaw == "pdf" {
+            if kind == .film { return note.text.contains("分鏡") ? 1 : (note.text.contains("劇本") || note.text.contains("腳本") ? 0 : 3) }
+            return kind == .course || kind == .blank || kind == .trip || kind == .app ? 2 : 0
+        }
         if kind == .film {
             if note.isScript { return 0 }
             if has(.cameraPlan) || has(.storyboard) { return 1 }

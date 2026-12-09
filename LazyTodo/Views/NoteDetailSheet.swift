@@ -16,6 +16,15 @@ struct NoteDetailSheet: View {
     private var isPlace: Bool { note.drawer?.name.contains("想去") ?? false }
 
     var body: some View {
+        if note.kindRaw == "pdf" {
+            PDFViewerScreen(note: note)
+        } else {
+            regularBody
+        }
+    }
+
+    @ViewBuilder
+    private var regularBody: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
