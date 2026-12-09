@@ -32,6 +32,69 @@ enum ProjectOps {
         return note
     }
 
+    /// 里程碑轉成專案：名稱、圖示、期限沿用，兩邊互相連結。
+    @MainActor
+    static func convert(_ m: Milestone, context: ModelContext) -> Project {
+        if let id = m.projectID,
+           let p = (try? context.fetch(FetchDescriptor<Project>(predicate: #Predicate { $0.id == id })))?.first { return p }
+        let p = Project(name: m.title, kind: "blank", icon: m.icon)
+        context.insert(p)
+        p.deadline = m.date
+        p.deadlineLabel = "期限"
+        p.sourceMilestoneID = m.id
+        m.projectID = p.id
+        try? context.save()
+        return p
+    }
+
+    /// 清單的一行轉成專案。
+    @MainActor
+    static func convert(block: inout Block, context: ModelContext) -> Project {
+        let p = Project(name: block.text.isEmpty ? "新專案" : block.text, kind: "blank", icon: "emoji:memo")
+        if let d = DateParser.parse(block.text)?.date { p.deadline = d; p.deadlineLabel = "期限" }
+        context.insert(p)
+        p.sourceBlockID = block.id
+        block.projectID = p.id
+        try? context.save()
+        return p
+    }
+
+    /// 專案完成／日期改了，原本那一行跟著變：里程碑打勾、清單那行打勾、日期同步。
+    @MainActor
+    static func propagate(_ p: Project, context: ModelContext) {
+        if let mid = p.sourceMilestoneID,
+           let m = (try? context.fetch(FetchDescriptor<Milestone>(predicate: #Predicate { $0.id == mid })))?.first {
+            if m.done != p.finished {
+                m.done = p.finished
+                m.doneAt = p.finished ? Date() : nil
+            }
+            if let d = p.deadline, !Calendar.current.isDate(d, equalTo: m.date, toGranularity: .day) {
+                m.date = d
+            }
+        }
+        if let bid = p.sourceBlockID {
+            let notes = (try? context.fetch(FetchDescriptor<Note>())) ?? []
+            for n in notes {
+                var bs = n.blocks
+                var touched = false
+                for i in bs.indices where bs[i].id == bid && bs[i].checked != p.finished {
+                    bs[i].checked = p.finished
+                    touched = true
+                }
+                if touched { n.blocks = bs }
+            }
+        }
+        try? context.save()
+    }
+
+    /// 里程碑的日期改了，專案的期限跟著改。
+    @MainActor
+    static func milestoneMoved(_ m: Milestone, context: ModelContext) {
+        guard let pid = m.projectID,
+              let p = (try? context.fetch(FetchDescriptor<Project>(predicate: #Predicate { $0.id == pid })))?.first else { return }
+        p.deadline = m.date
+    }
+
     /// 回報到 LINE 的文字：✅ 完成、⏳ 下一個、⬜ 還沒做。
     static func report(_ p: Project) -> String {
         let df = DateFormatter()

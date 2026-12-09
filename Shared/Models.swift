@@ -144,6 +144,8 @@ final class Project {
     var courseID: UUID? = nil           // 屬於哪個課程專案
     var finished: Bool = false
     var syncCalendar: Bool = false
+    var sourceMilestoneID: UUID? = nil  // 由哪個里程碑轉來
+    var sourceBlockID: UUID? = nil      // 由哪一行清單轉來
     var createdAt: Date = Date()
 
     @Relationship(deleteRule: .nullify, inverse: \Note.project)
@@ -175,6 +177,7 @@ final class Milestone {
     var remindEve: Bool = true          // 前一天 21:00
     var remindDay: Bool = true          // 當天 9:00
     var eventID: String? = nil          // 行事曆事件
+    var projectID: UUID? = nil          // 這個里程碑已經轉成專案
     var createdAt: Date = Date()
     var project: Project? = nil
 

@@ -12,11 +12,15 @@ struct BlockRow: View {
     var onChangeType: (BlockType) -> Void
     var onRecognize: () -> Void = {}
     @State private var showIconPicker = false
+    @Environment(\.modelContext) private var context
+    @Query private var allProjects: [Project]
+    @State private var openProject: Project?
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .sheet(isPresented: $showIconPicker) { IconPickerSheet { block.icon = $0 } }
+            .sheet(item: $openProject) { p in NavigationStack { ProjectDetailView(project: p) }.preferredColorScheme(.dark) }
             .contextMenu {
                 Menu("轉成…") {
                     Button("大標題") { onChangeType(.h1) }
@@ -25,6 +29,15 @@ struct BlockRow: View {
                     Button("項目清單") { onChangeType(.bullet) }
                     Button("勾選清單") { onChangeType(.todo) }
                     Button("提示框") { onChangeType(.callout) }
+                }
+                if [.todo, .bullet, .text].contains(block.type), !block.text.isEmpty {
+                    if let pid = block.projectID, let p = allProjects.first(where: { $0.id == pid }) {
+                        Button { openProject = p } label: { Label("打開專案", systemImage: "folder") }
+                    } else {
+                        Button {
+                            openProject = ProjectOps.convert(block: &block, context: context)
+                        } label: { Label("轉成專案", systemImage: "folder.badge.plus") }
+                    }
                 }
                 if block.type == .image {
                     Button(action: onRecognize) { Label("辨識圖片裡的文字", systemImage: "text.viewfinder") }
@@ -63,6 +76,12 @@ struct BlockRow: View {
                 .buttonStyle(.plain)
                 field("待辦", color: block.checked ? Theme.tertiary : .white)
                     .strikethrough(block.checked)
+                if let pid = block.projectID, let proj = allProjects.first(where: { $0.id == pid }) {
+                    Button { openProject = proj } label: {
+                        Image(systemName: "folder.fill").foregroundStyle(Color.purple)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         case .bullet:
             HStack(alignment: .top, spacing: 10) {

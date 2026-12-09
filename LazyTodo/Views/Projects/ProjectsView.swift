@@ -202,6 +202,7 @@ struct NewProjectSheet: View {
         p.courseID = courseID
         p.remindDays = [remind7 ? 7 : nil, remind1 ? 1 : nil].compactMap { $0 }
         try? context.save()
+        ProjectOps.propagate(p, context: context)
         WidgetSync.refresh(context)
         Task { await ReviewScheduler.reschedule(context) }
         dismiss()

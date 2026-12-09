@@ -248,6 +248,7 @@ struct SchedulePasteSheet: View {
                 m.date = p.date
                 m.hasTime = p.hasTime
                 m.tentative = p.tentative
+                ProjectOps.milestoneMoved(m, context: context)
             case .removed:
                 if let m = e.existing { context.delete(m) }
             case .same:

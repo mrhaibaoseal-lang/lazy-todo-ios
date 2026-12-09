@@ -8,6 +8,8 @@ struct ProjectDetailView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query private var userTemplates: [UserTemplate]
+    @Query private var allProjects: [Project]
+    @Query private var allMilestones: [Milestone]
     @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
 
     @State private var showPaste = false
@@ -20,6 +22,7 @@ struct ProjectDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     header
+                    parentLabel
                     if project.deadline != nil { countdownCard }
                     miniCards
                     timeline
@@ -46,6 +49,7 @@ struct ProjectDetailView: View {
                     Button {
                         project.finished.toggle()
                         try? context.save()
+                        ProjectOps.propagate(project, context: context)
                         Task { await ReviewScheduler.reschedule(context) }
                     } label: {
                         Label(project.finished ? "重新開啟" : "標為完成", systemImage: "checkmark.seal")
@@ -79,6 +83,21 @@ struct ProjectDetailView: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    @ViewBuilder private var parentLabel: some View {
+        if let mid = project.sourceMilestoneID,
+           let parent = allMilestones.first(where: { $0.id == mid })?.project {
+            NavigationLink { ProjectDetailView(project: parent) } label: {
+                Label("屬於《\(parent.name)》的里程碑", systemImage: "arrow.turn.up.left")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Color.purple.opacity(0.2), in: Capsule())
+            }
+        } else if project.sourceBlockID != nil {
+            Label("由清單轉來，完成後那一行會自動打勾", systemImage: "link")
+                .font(.footnote).foregroundStyle(Theme.secondary)
+        }
     }
 
     private var countdownCard: some View {
@@ -177,13 +196,7 @@ struct ProjectDetailView: View {
             .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    IconView(ref: m.icon, size: 26)
-                    Text(m.title).font(.headline).strikethrough(m.done)
-                    if m.tentative { Text("暫訂").font(.caption2.weight(.semibold)).foregroundStyle(.yellow) }
-                }
-                Text(DateText.mdE(m.date) + (m.hasTime ? " " + DateText.time(m.date) : ""))
-                    .font(.caption).foregroundStyle(Theme.secondary)
+                titleBlock(m)
                 if !m.done {
                     if let linked {
                         Button { editingNote = linked } label: {
@@ -213,6 +226,32 @@ struct ProjectDetailView: View {
                               style: StrokeStyle(lineWidth: 1.5, dash: m.tentative && !m.done ? [6, 4] : []))
         )
         .opacity(m.done ? 0.5 : 1)
+    }
+
+    @ViewBuilder private func titleBlock(_ m: Milestone) -> some View {
+        let sub = m.projectID.flatMap { id in allProjects.first { $0.id == id } }
+        let inner = VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                IconView(ref: m.icon, size: 26)
+                Text(m.title).font(.headline).strikethrough(m.done)
+                if m.tentative { Text("暫訂").font(.caption2.weight(.semibold)).foregroundStyle(.yellow) }
+            }
+            Text(DateText.mdE(m.date) + (m.hasTime ? " " + DateText.time(m.date) : ""))
+                .font(.caption).foregroundStyle(Theme.secondary)
+            if let sub {
+                Label("專案 \(sub.doneCount)/\(sub.milestones.count)・點開", systemImage: "folder.fill")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Color.purple)
+            }
+        }
+        if let sub {
+            NavigationLink { ProjectDetailView(project: sub) } label: { inner }.buttonStyle(.plain)
+        } else {
+            inner.contextMenu {
+                Button {
+                    _ = ProjectOps.convert(m, context: context)
+                } label: { Label("轉成專案", systemImage: "folder.badge.plus") }
+            }
+        }
     }
 
     private func start(_ m: Milestone) {
