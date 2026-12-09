@@ -192,6 +192,50 @@ final class LazyTodoUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground, "開新專案面板後閃退")
     }
 
+    // MARK: 機位圖（含自訂道具）
+
+    /// 實機回報過：按「自訂道具」後畫面跳出來又自己跑回去。這裡完整走一遍：
+    /// 新增機位圖 → 開全螢幕編輯 → 自訂道具 → 選圖示 → 編輯畫面要還在 → 完成 → 回到筆記。
+    func testCameraPlanCustomPropStaysOpen() {
+        goTab("筆記")
+        el("notes.add").tap()
+        app.buttons["機位圖"].tap()
+
+        let start = app.buttons["開始畫機位圖"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10), "機位圖筆記裡找不到「開始畫機位圖」")
+        start.tap()
+
+        let planBar = app.navigationBars["機位圖"]
+        XCTAssertTrue(planBar.waitForExistence(timeout: 10), "全螢幕機位圖編輯器沒打開")
+
+        let custom = app.buttons["自訂道具"]
+        XCTAssertTrue(custom.waitForExistence(timeout: 5))
+        custom.tap()
+
+        let pickerBar = app.navigationBars["選圖示"]
+        XCTAssertTrue(pickerBar.waitForExistence(timeout: 10), "按「自訂道具」後選圖示面板沒出現")
+        sleep(3)
+        XCTAssertTrue(pickerBar.exists, "選圖示面板自己跑掉了")
+        XCTAssertTrue(planBar.exists || app.state == .runningForeground)
+
+        // 選第一個看得到、點得到的圖示
+        let icon = app.scrollViews.buttons.matching(NSPredicate(format: "hittable == true")).firstMatch
+        XCTAssertTrue(icon.waitForExistence(timeout: 5), "圖示庫是空的")
+        icon.tap()
+
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: pickerBar)
+        waitForExpectations(timeout: 10)
+        sleep(2)
+        XCTAssertEqual(app.state, .runningForeground, "選完自訂道具後 App 閃退")
+        XCTAssertTrue(app.navigationBars["機位圖"].exists, "選完自訂道具後，機位圖編輯畫面自己關掉了")
+
+        app.buttons["完成"].tap()
+        XCTAssertTrue(app.buttons["編輯機位圖"].waitForExistence(timeout: 10), "按完成後沒有回到筆記裡的機位圖")
+        sleep(2)
+        XCTAssertTrue(app.buttons["編輯機位圖"].exists, "回到筆記後畫面又自己跳走了")
+    }
+
     // MARK: 待辦
 
     func testAddTodoCompleteAndPersist() {
