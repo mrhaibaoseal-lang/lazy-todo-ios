@@ -146,12 +146,14 @@ struct TodayView: View {
                 .lineLimit(1...5)
                 .focused($inputFocused)
                 .padding(.vertical, 4)
+                .accessibilityIdentifier("today.input")
             Button(action: submit) {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.system(size: 30))
                     .foregroundStyle(trimmedInput.isEmpty ? Theme.tertiary : Color.orange)
             }
             .disabled(trimmedInput.isEmpty)
+            .accessibilityIdentifier("today.send")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

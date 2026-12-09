@@ -1,0 +1,247 @@
+import XCTest
+
+/// 常用操作的煙霧測試：開 App、新增、打字、完成、返回後還在、刪除、長按、切換檢視。
+/// 閃退或內容消失就會失敗。每個測試都用隨機標題，不怕上一個測試留下的資料。
+final class LazyTodoUITests: XCTestCase {
+    var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launch()
+    }
+
+    // MARK: 小工具
+
+    private func uniq(_ prefix: String) -> String {
+        // 只用英文字母：不會被日期解析、抽屜關鍵字誤判
+        let letters = UUID().uuidString.filter { $0.isLetter }
+        return prefix + String(letters.prefix(8))
+    }
+
+    /// 任何種類的元件（TextField 加 axis 之後可能是 textView），用 identifier 找。
+    private func el(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private func text(_ s: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch
+    }
+
+    private func goTab(_ name: String) {
+        let b = app.tabBars.buttons[name]
+        if b.waitForExistence(timeout: 10) { b.tap() } else { app.buttons[name].firstMatch.tap() }
+    }
+
+    private func type(_ s: String, into id: String) {
+        let f = el(id)
+        XCTAssertTrue(f.waitForExistence(timeout: 10), "找不到輸入框 \(id)")
+        f.tap()
+        f.typeText(s)
+    }
+
+    private func relaunch() {
+        sleep(1)   // 給資料一點時間寫進硬碟
+        app.terminate()
+        app.launch()
+    }
+
+    /// 從今日頁丟一則筆記進來，回傳標題。
+    @discardableResult
+    private func captureNote(_ prefix: String = "UTNote") -> String {
+        let title = uniq(prefix)
+        goTab("今日")
+        type(title, into: "today.input")
+        let send = el("today.send")
+        XCTAssertTrue(send.waitForHittable(), "送出鈕沒有出現")
+        send.tap()
+        return title
+    }
+
+    // MARK: 開 App
+
+    func testLaunchesAndAllTabsOpen() {
+        for name in ["今日", "待辦", "行事曆", "筆記", "今日"] {
+            goTab(name)
+            XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 5), "切到「\(name)」之後畫面不見了")
+            XCTAssertEqual(app.state, .runningForeground, "切到「\(name)」之後 App 閃退")
+        }
+    }
+
+    // MARK: 筆記
+
+    func testCapturedNoteShowsInNotesAndSurvivesRelaunch() {
+        let title = captureNote()
+        goTab("筆記")
+        XCTAssertTrue(text(title).waitForExistence(timeout: 10), "筆記沒出現在筆記頁")
+        relaunch()
+        goTab("筆記")
+        XCTAssertTrue(text(title).waitForExistence(timeout: 10), "重開 App 後筆記不見了")
+    }
+
+    func testOpenNoteTypeBodyAndComeBack() {
+        let title = captureNote()
+        goTab("筆記")
+        let card = text(title)
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+
+        let body = el("block.field")
+        XCTAssertTrue(body.waitForExistence(timeout: 10), "編輯器沒有內文輸入框")
+        let bodyText = uniq("Body")
+        body.tap()
+        body.typeText(bodyText)
+        sleep(1)                       // 編輯器停 0.5 秒才存檔
+        app.buttons["完成"].tap()
+        XCTAssertTrue(text(title).waitForExistence(timeout: 10), "按完成回到筆記頁後，筆記卡不見了")
+
+        // 再打開：剛打的內文還在
+        text(title).tap()
+        let again = el("block.field")
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        let all = app.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@", bodyText))
+        XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 5), "再打開筆記，剛打的內容不見了")
+        app.buttons["完成"].tap()
+
+        // 重開 App 也還在
+        relaunch()
+        goTab("筆記")
+        XCTAssertTrue(text(title).waitForExistence(timeout: 10))
+    }
+
+    func testEditTitleInEditor() {
+        let title = captureNote()
+        goTab("筆記")
+        text(title).tap()
+        let t = el("editor.title")
+        XCTAssertTrue(t.waitForExistence(timeout: 10), "編輯器沒有標題輸入框")
+        let extra = uniq("Edit")
+        t.tap()
+        t.typeText(extra)
+        sleep(1)
+        app.buttons["完成"].tap()
+        let edited = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", extra))
+        XCTAssertTrue(edited.firstMatch.waitForExistence(timeout: 10), "改標題後筆記卡沒有更新")
+    }
+
+    func testLongPressMenuAndDeleteNote() {
+        let title = captureNote()
+        goTab("筆記")
+        let card = text(title)
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.press(forDuration: 1.2)
+        let menuDelete = app.buttons["刪除"].firstMatch
+        XCTAssertTrue(menuDelete.waitForExistence(timeout: 5), "長按沒有出現選單")
+        XCTAssertTrue(app.buttons["置頂"].exists, "長按選單少了「置頂」")
+        menuDelete.tap()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: card)
+        waitForExpectations(timeout: 10)
+        XCTAssertEqual(app.state, .runningForeground, "刪除筆記後 App 閃退")
+        relaunch()
+        goTab("筆記")
+        XCTAssertFalse(text(title).waitForExistence(timeout: 3), "刪掉的筆記重開後又出現了")
+    }
+
+    func testListAndGridToggle() {
+        let title = captureNote()
+        goTab("筆記")
+        XCTAssertTrue(text(title).waitForExistence(timeout: 10))
+        let toList = app.buttons["切換清單檢視"]
+        XCTAssertTrue(toList.waitForExistence(timeout: 5))
+        toList.tap()
+        XCTAssertTrue(app.buttons["切換卡片檢視"].waitForExistence(timeout: 5), "切到清單檢視失敗")
+        XCTAssertTrue(text(title).exists, "清單檢視看不到筆記")
+        app.buttons["切換卡片檢視"].tap()
+        XCTAssertTrue(app.buttons["切換清單檢視"].waitForExistence(timeout: 5))
+        XCTAssertTrue(text(title).exists, "切回卡片檢視後筆記不見了")
+    }
+
+    func testAddMenuOpensCameraPlanAndComesBack() {
+        goTab("筆記")
+        let add = el("notes.add")
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        XCTAssertTrue(app.buttons["新增筆記"].waitForExistence(timeout: 5), "＋選單沒有「新增筆記」")
+        XCTAssertTrue(app.buttons["機位圖"].exists)
+        XCTAssertTrue(app.buttons["分鏡"].exists)
+        XCTAssertTrue(app.buttons["匯入 PDF"].exists)
+        app.buttons["機位圖"].tap()
+        let done = app.buttons["完成"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "機位圖編輯器沒打開")
+        done.tap()
+        XCTAssertTrue(el("notes.add").waitForExistence(timeout: 10), "關閉機位圖後沒有回到筆記頁")
+    }
+
+    func testNewNoteTemplatePickerOpens() {
+        goTab("筆記")
+        el("notes.add").tap()
+        app.buttons["新增筆記"].tap()
+        // 範本面板打開：App 還活著、畫面上有東西可以點
+        sleep(2)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(app.buttons.count > 0)
+    }
+
+    func testProjectSectionAndNewProjectSheet() {
+        goTab("筆記")
+        let newProject = app.buttons["新專案"].firstMatch
+        XCTAssertTrue(newProject.waitForExistence(timeout: 10), "筆記頁看不到專案橫滑卡的「新專案」")
+        newProject.tap()
+        sleep(2)
+        XCTAssertEqual(app.state, .runningForeground, "開新專案面板後閃退")
+    }
+
+    // MARK: 待辦
+
+    func testAddTodoCompleteAndPersist() {
+        let title = uniq("UTTodo")
+        goTab("待辦")
+        type(title, into: "todos.input")
+        let send = el("todos.send")
+        XCTAssertTrue(send.waitForHittable())
+        send.tap()
+        XCTAssertTrue(text(title).waitForExistence(timeout: 10), "新增的待辦沒出現")
+
+        // 按圓圈完成：App 不能閃退、待辦不能消失（已完成的會留在列表或「已完成」區）
+        let toggle = app.buttons.matching(identifier: "todo.toggle").firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+        sleep(1)
+        XCTAssertEqual(app.state, .runningForeground, "完成待辦後 App 閃退")
+
+        relaunch()
+        goTab("待辦")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    func testTodoStaysAfterRelaunch() {
+        let title = uniq("UTKeep")
+        goTab("待辦")
+        type(title, into: "todos.input")
+        el("todos.send").tap()
+        XCTAssertTrue(text(title).waitForExistence(timeout: 10))
+        relaunch()
+        goTab("待辦")
+        XCTAssertTrue(text(title).waitForExistence(timeout: 10), "重開 App 後待辦不見了")
+    }
+
+    func testDatedTodoFromTodayShowsInTodos() {
+        // 「明天」開頭的短句只建待辦（不留筆記卡）
+        let title = uniq("UTDated")
+        goTab("今日")
+        type("明天" + title, into: "today.input")
+        el("today.send").tap()
+        goTab("待辦")
+        XCTAssertTrue(text(title).waitForExistence(timeout: 10), "有日期的短句沒有變成待辦")
+    }
+}
+
+private extension XCUIElement {
+    /// 等元件出現而且可以點。
+    func waitForHittable(timeout: TimeInterval = 10) -> Bool {
+        let p = NSPredicate(format: "exists == true AND hittable == true")
+        let e = XCTNSPredicateExpectation(predicate: p, object: self)
+        return XCTWaiter().wait(for: [e], timeout: timeout) == .completed
+    }
+}

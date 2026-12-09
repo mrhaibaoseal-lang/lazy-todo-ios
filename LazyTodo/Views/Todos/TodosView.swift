@@ -408,12 +408,14 @@ struct TodosView: View {
                     if new.hasSuffix("\n"), new.count == old.count + 1 { submit() }
                 }
                 .padding(.leading, 6)
+                .accessibilityIdentifier("todos.input")
             Button(action: submit) {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.system(size: 30))
                     .foregroundStyle(input.trimmingCharacters(in: .whitespaces).isEmpty ? Theme.tertiary : Color.orange)
             }
             .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty)
+            .accessibilityIdentifier("todos.send")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

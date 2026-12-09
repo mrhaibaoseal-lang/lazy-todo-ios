@@ -60,6 +60,7 @@ struct BlockRow: View {
                     .font(f)
                     .foregroundStyle(tint)
                     .focused(focus, equals: block.id)
+                    .accessibilityIdentifier("block.field")
             }
             .padding(.horizontal, (block.highlight ?? false) ? 4 : 0)
             .background((block.highlight ?? false) ? Color.yellow.opacity(0.28) : Color.clear,
