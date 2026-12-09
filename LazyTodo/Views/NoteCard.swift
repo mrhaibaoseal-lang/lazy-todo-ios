@@ -52,7 +52,7 @@ struct NoteCard: View {
                 .lineLimit(3)
                 .multilineTextAlignment(.leading)
 
-            if !note.bodyText.isEmpty {
+            if !note.bodyText.isEmpty && note.kindRaw != "pdf" {
                 Text(note.bodyText)
                     .font(.footnote)
                     .foregroundStyle(Theme.secondary)

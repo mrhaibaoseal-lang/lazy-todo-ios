@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>筆記頁（新）</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#ff9f0a}a:hover{color:#ffb340}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#000;color:#fff;font-family:-apple-system,'PingFang TC','Noto Sans TC',system-ui,sans-serif;position:relative;overflow:hidden">
+  <div style="padding:58px 18px 0;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <h1 style="margin:0;font-size:34px;font-weight:800;letter-spacing:-0.5px">筆記</h1>
+      <div style="display:flex;gap:8px">
+        <button aria-label="排序" style="width:38px;height:38px;border-radius:19px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.08);color:#fff;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg></button>
+        <button aria-label="切換清單檢視" style="width:38px;height:38px;border-radius:19px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.08);color:#fff;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
+        <button style="height:38px;padding:0 14px;border-radius:19px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.08);color:#ff9f0a;font-size:15px;font-weight:600">選取</button>
+      </div>
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-radius:12px;background:#1c1c1e;color:#a1a1a6;font-size:15px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input placeholder="搜尋筆記、PDF 內文" style="flex:1;background:none;border:none;color:#fff;font-size:15px;outline:none"></label>
+
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:4px"><span style="font-size:20px;font-weight:700">專案</span><a href="#" style="font-size:14px;text-decoration:none">全部 3</a></div>
+    <div style="display:flex;gap:10px;overflow:hidden">
+      <a href="Project.dc.html" style="flex:0 0 200px;text-decoration:none;color:#fff;padding:12px;border-radius:18px;background:linear-gradient(160deg,#3a2350,#1c1c1e);display:flex;flex-direction:column;gap:6px">
+        <span style="font-size:12px;color:#d0a8f0;font-weight:600">拍片・還有 5 天</span>
+        <span style="font-size:17px;font-weight:700">《秉鈞》</span>
+        <span style="height:5px;border-radius:3px;background:rgba(255,255,255,.15);display:block"><span style="display:block;width:40%;height:5px;border-radius:3px;background:#bf5af2"></span></span>
+        <span style="font-size:12px;color:#a1a1a6">下一步：12/12 機位圖</span>
+      </a>
+      <a href="#" style="flex:0 0 150px;text-decoration:none;color:#fff;padding:12px;border-radius:18px;background:#1c1c1e;display:flex;flex-direction:column;gap:6px">
+        <span style="font-size:12px;color:#64d2ff;font-weight:600">課程・12/20</span>
+        <span style="font-size:17px;font-weight:700">影像美學</span>
+        <span style="height:5px;border-radius:3px;background:rgba(255,255,255,.15);display:block"><span style="display:block;width:70%;height:5px;border-radius:3px;background:#64d2ff"></span></span>
+      </a>
+    </div>
+
+    <div style="display:flex;gap:8px;overflow:hidden;margin-top:2px">
+      <span style="padding:7px 14px;border-radius:16px;background:#fff;color:#000;font-size:14px;font-weight:600;white-space:nowrap">全部</span>
+      <span style="padding:7px 14px;border-radius:16px;background:rgba(191,90,242,.18);color:#d0a8f0;font-size:14px;font-weight:600;white-space:nowrap">拍片 12</span>
+      <span style="padding:7px 14px;border-radius:16px;background:rgba(100,210,255,.15);color:#64d2ff;font-size:14px;font-weight:600;white-space:nowrap">技巧 8</span>
+      <span style="padding:7px 14px;border-radius:16px;background:rgba(255,159,10,.15);color:#ffb340;font-size:14px;font-weight:600;white-space:nowrap">想去想吃 5</span>
+      <span style="padding:7px 14px;border-radius:16px;background:rgba(255,255,255,.08);color:#a1a1a6;font-size:14px;white-space:nowrap">更多</span>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start">
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <div style="padding:12px;border-radius:18px;background:#1c1c1e;display:flex;flex-direction:column;gap:6px">
+          <span style="font-size:11px;color:#ff9f0a;font-weight:700;display:flex;gap:4px;align-items:center"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M14 3l7 7-4 1-4 4 1 5-2 1-4-6-5 5-1-1 5-5-6-4 1-2 5 1 4-4z"/></svg>置頂・拍片</span>
+          <span style="font-size:15px;font-weight:700">器材單</span>
+          <span style="font-size:13px;color:#a1a1a6;line-height:1.4">◯ A7S3 ×2<br>◯ 補光燈<br>◯ 收音麥克風</span>
+          <span style="font-size:11px;color:#6e6e73">今天・0/6</span>
+        </div>
+        <div style="padding:12px;border-radius:18px;background:#1c1c1e;display:flex;flex-direction:column;gap:6px">
+          <span style="font-size:11px;color:#d0a8f0;font-weight:700">拍片</span>
+          <div style="height:74px;border-radius:10px;background:#2c2c2e;position:relative">
+            <span style="position:absolute;left:22px;top:30px;width:16px;height:16px;border-radius:8px;background:#ff9f0a"></span>
+            <span style="position:absolute;left:90px;top:18px;width:16px;height:16px;border-radius:8px;background:#0a84ff"></span>
+            <span style="position:absolute;left:60px;top:48px;width:16px;height:16px;border-radius:8px;background:#30d158"></span>
+          </div>
+          <span style="font-size:15px;font-weight:700">玄關機位圖</span>
+          <span style="font-size:11px;color:#6e6e73">昨天</span>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <div style="padding:12px;border-radius:18px;background:#1c1c1e;display:flex;flex-direction:column;gap:6px">
+          <span style="font-size:11px;color:#d0a8f0;font-weight:700">拍片・PDF</span>
+          <div style="height:96px;border-radius:10px;background:#f2f2f7;display:flex;align-items:center;justify-content:center;color:#3a3a3c;font-size:11px">第一頁縮圖</div>
+          <span style="font-size:15px;font-weight:700">《秉鈞》劇本</span>
+          <span style="font-size:11px;color:#6e6e73">PDF・12 頁</span>
+        </div>
+        <div style="padding:12px;border-radius:18px;background:#1c1c1e;display:flex;flex-direction:column;gap:6px">
+          <span style="font-size:11px;color:#64d2ff;font-weight:700">技巧</span>
+          <span style="font-size:15px;font-weight:700">達芬奇夜景調光</span>
+          <span style="font-size:13px;color:#a1a1a6;line-height:1.4">先壓高光再拉中間調，最後加一點藍</span>
+          <span style="font-size:11px;color:#6e6e73">3 天前</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <button aria-label="新增" style="position:absolute;right:18px;bottom:104px;width:58px;height:58px;border-radius:29px;border:1px solid rgba(255,255,255,.25);background:rgba(255,159,10,.92);color:#000;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.5)"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+  <div style="position:absolute;right:18px;bottom:172px;padding:8px;border-radius:18px;background:rgba(44,44,46,.92);border:1px solid rgba(255,255,255,.12);display:flex;flex-direction:column;gap:2px;font-size:15px;width:150px">
+    <span style="padding:8px 10px">新增筆記</span><span style="padding:8px 10px">機位圖</span><span style="padding:8px 10px">分鏡</span><span style="padding:8px 10px">匯入 PDF</span>
+  </div>
+
+  <nav style="position:absolute;left:16px;right:16px;bottom:22px;height:62px;border-radius:31px;background:rgba(36,36,38,.9);border:1px solid rgba(255,255,255,.1);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;text-align:center;font-size:11px;color:#a1a1a6">
+    <span>今日</span><span>待辦</span><span>行事曆</span><span style="color:#ff9f0a;font-weight:700">筆記</span>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

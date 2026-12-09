@@ -1,12 +1,7 @@
 import SwiftUI
 import SwiftData
 
-enum NotesMode: String, CaseIterable, Identifiable {
-    case card = "卡片", list = "清單", drawer = "抽屜", project = "專案"
-    var id: String { rawValue }
-}
-
-/// 筆記牆 B：深色兩欄錯落卡片；上方切換卡片／清單／抽屜，下面抽屜篩選膠囊。
+/// 筆記頁（排版 v2）：搜尋框固定在標題下、專案橫滑卡、抽屜篩選膠囊、卡片牆／清單二選一、右下角玻璃＋。
 struct NotesView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Note.createdAt, order: .reverse) private var notes: [Note]
@@ -14,7 +9,7 @@ struct NotesView: View {
     @Query private var projects: [Project]
     @State private var shareURL: URL?
 
-    @State private var mode: NotesMode = .card
+    @AppStorage("lazytodo.notesList") private var listMode = false
     @State private var filterDrawerID: UUID?
     @State private var filterSource: String?
     @State private var search = ""
@@ -30,6 +25,7 @@ struct NotesView: View {
     @State private var selected: Set<UUID> = []
     @State private var confirmBulkDelete = false
     @State private var newCamera = false
+    @State private var showNewProject = false
 
     private var sources: [String] {
         Array(Set(notes.filter { !$0.archived }.compactMap { $0.sourceSlug })).sorted()
@@ -154,26 +150,17 @@ struct NotesView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Picker("顯示方式", selection: $mode) {
-                        ForEach(NotesMode.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-
-                    if mode != .drawer && mode != .project { chips }
-
-                    switch mode {
-                    case .card: wall
-                    case .list: list
-                    case .drawer: drawerGrid
-                    case .project: ProjectsListView()
-                    }
+                    projectStrip
+                    chips
+                    if listMode { list } else { wall }
                 }
                 .padding(.horizontal, 18)
-                .padding(.bottom, 32)
+                .padding(.bottom, 110)   // 右下角的＋不要擋到最後一張卡
             }
+            .overlay(alignment: .bottomTrailing) { if !selecting { addButton } }
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("筆記")
-            .searchable(text: $search, prompt: "搜尋筆記")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜尋筆記、PDF 內文")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showDrawers = true } label: { Image(systemName: "tray.2") }
@@ -189,15 +176,13 @@ struct NotesView: View {
                     } label: { Image(systemName: "arrow.up.arrow.down") }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(selecting ? "完成" : "選取") { if selecting { endSelecting() } else { selecting = true } }
+                    Button { listMode.toggle() } label: {
+                        Image(systemName: listMode ? "square.grid.2x2" : "list.bullet")
+                    }
+                    .accessibilityLabel(listMode ? "切換卡片檢視" : "切換清單檢視")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button { showNew = true } label: { Label("新增筆記", systemImage: "square.and.pencil") }
-                        Button { newVisual(.cameraPlan) } label: { Label("新增機位圖", systemImage: "camera.viewfinder") }
-                        Button { newVisual(.storyboard) } label: { Label("新增分鏡", systemImage: "rectangle.split.3x1") }
-                        Button { showPDFImporter = true } label: { Label("匯入 PDF", systemImage: "doc.badge.plus") }
-                    } label: { Image(systemName: "plus.circle.fill") }
+                    Button(selecting ? "完成" : "選取") { if selecting { endSelecting() } else { selecting = true } }
                 }
             }
         }
@@ -211,7 +196,7 @@ struct NotesView: View {
                     importing = false
                     importError = r.error
                     if r.note != nil {
-                        mode = .card
+                        listMode = false
                         filterDrawerID = nil
                         filterSource = nil
                     }
@@ -239,6 +224,7 @@ struct NotesView: View {
         .confirmationDialog("刪除 \(selected.count) 則筆記？", isPresented: $confirmBulkDelete, titleVisibility: .visible) {
             Button("刪除", role: .destructive) { deleteNotes(selectedNotes); endSelecting() }
         }
+        .sheet(isPresented: $showNewProject) { NewProjectSheet() }
         .sheet(isPresented: $showDrawers) {
             NavigationStack { DrawerManagerView() }
         }
@@ -268,7 +254,7 @@ struct NotesView: View {
                     filterDrawerID = nil
                 }
                 ForEach(drawers) { d in
-                    chip(title: d.name, icon: d.icon, color: d.tint, selected: filterDrawerID == d.id) {
+                    chip(title: "\(d.name) \(count(in: d))", icon: d.icon, color: d.tint, selected: filterDrawerID == d.id) {
                         filterDrawerID = (filterDrawerID == d.id) ? nil : d.id
                     }
                 }
@@ -283,8 +269,77 @@ struct NotesView: View {
                     }
                     .buttonStyle(.plain)
                 }
+                Button { showDrawers = true } label: {
+                    Text("更多").font(.footnote)
+                        .foregroundStyle(Theme.secondary)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
             }
         }
+    }
+
+    private func count(in d: Drawer) -> Int {
+        notes.filter { !$0.archived && $0.drawer?.id == d.id }.count
+    }
+
+    // MARK: 專案橫滑卡
+
+    private var projectStrip: some View {
+        let active = projects.filter { !$0.finished && !$0.isGone }.sorted { $0.createdAt > $1.createdAt }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("專案").font(.title3.weight(.bold)).foregroundStyle(.white)
+                Spacer()
+                NavigationLink { AllProjectsView() } label: {
+                    Text("全部 \(projects.filter { !$0.isGone }.count)").font(.subheadline).foregroundStyle(Theme.accent)
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(active) { p in
+                        NavigationLink { ProjectDetailView(project: p) } label: { ProjectMiniCard(project: p) }
+                            .buttonStyle(.plain)
+                    }
+                    Button { showNewProject = true } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: "plus").font(.title3)
+                            Text("新專案").font(.caption)
+                        }
+                        .foregroundStyle(Theme.secondary)
+                        .frame(width: 90)
+                        .frame(maxHeight: .infinity)
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.25), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    // MARK: 右下角玻璃＋
+
+    private var addButton: some View {
+        Menu {
+            Button { showNew = true } label: { Label("新增筆記", systemImage: "square.and.pencil") }
+            Button { newVisual(.cameraPlan) } label: { Label("機位圖", systemImage: "camera.viewfinder") }
+            Button { newVisual(.storyboard) } label: { Label("分鏡", systemImage: "rectangle.split.3x1") }
+            Button { showPDFImporter = true } label: { Label("匯入 PDF", systemImage: "doc.badge.plus") }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 24, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 58, height: 58)
+                .background(Theme.accent.opacity(0.92), in: Circle())
+                .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
+                .shadow(color: .black.opacity(0.5), radius: 12, y: 6)
+        }
+        .accessibilityLabel("新增")
+        .padding(.trailing, 18)
+        .padding(.bottom, 16)
     }
 
     private func chip(title: String, icon: String?, color: Color, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -369,24 +424,11 @@ struct NotesView: View {
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    // MARK: 抽屜
-
-    private var drawerGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 18) {
-            ForEach(drawers) { d in
-                NavigationLink { DrawerDetailView(drawer: d) } label: {
-                    DrawerTile(drawer: d, size: 150)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
     private var emptyView: some View {
         VStack(spacing: 8) {
             IconView(ref: IconRef.emoji("bookmark_tabs"), size: 84)
             Text("還沒有筆記").font(.headline).foregroundStyle(.white)
-            Text("到「今日」頁的輸入框，或按右上角 ＋ 新增").font(.footnote).foregroundStyle(Theme.secondary)
+            Text("到「今日」頁的輸入框，或按右下角 ＋ 新增").font(.footnote).foregroundStyle(Theme.secondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 60)
