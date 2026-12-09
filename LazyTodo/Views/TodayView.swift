@@ -1,0 +1,326 @@
+import SwiftUI
+import SwiftData
+
+/// 首頁 D：大標題＋輸入框、彩色週條、當天的事（左右滑卡片）、今天翻到一則、抽屜（像專輯封面）。
+struct TodayView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \TodoItem.createdAt) private var todos: [TodoItem]
+    @Query(sort: \Note.createdAt, order: .reverse) private var notes: [Note]
+    @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
+
+    @State private var selectedDay = Calendar.current.startOfDay(for: Date())
+    @State private var input = ""
+    @State private var toast: Toast?
+    @State private var detailNote: Note?
+    @FocusState private var inputFocused: Bool
+
+    struct Toast: Identifiable {
+        let id = UUID()
+        var text: String
+        var note: Note?
+    }
+
+    private var cal: Calendar {
+        var c = Calendar.current
+        c.firstWeekday = 2
+        return c
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    header
+                    inputBar
+                    if let toast { toastView(toast) }
+                    weekStrip
+                    todoSection
+                    discoverSection
+                    drawerSection
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 32)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Theme.bg.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+        }
+        .sheet(item: $detailNote) { note in
+            NoteDetailSheet(note: note)
+        }
+    }
+
+    // MARK: - 標題與輸入
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(DateText.mdE(Date()))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.secondary)
+            Text("今天")
+                .font(.system(size: 38, weight: .bold))
+                .foregroundStyle(.white)
+        }
+        .padding(.top, 12)
+    }
+
+    private var trimmedInput: String {
+        input.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var inputBar: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField("丟進來：想法、網址、「週五交報告」", text: $input, axis: .vertical)
+                .lineLimit(1...5)
+                .focused($inputFocused)
+                .padding(.vertical, 4)
+            Button(action: submit) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(trimmedInput.isEmpty ? Theme.tertiary : Color.orange)
+            }
+            .disabled(trimmedInput.isEmpty)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func submit() {
+        let outcome = Capture.save(text: input, in: context)
+        input = ""
+        inputFocused = false
+        WidgetSync.refresh(context)
+
+        var text = ""
+        if let todo = outcome.todo, let due = todo.dueDate {
+            text = "已加入待辦・\(DateText.relative(due))"
+            if let note = outcome.note { text += "，並存進「\(note.drawer.displayName)」" }
+        } else if let note = outcome.note {
+            text = "已存進「\(note.drawer.displayName)」"
+        }
+        guard !text.isEmpty else { return }
+        let t = Toast(text: text, note: outcome.note)
+        toast = t
+        Task {
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            if toast?.id == t.id { toast = nil }
+        }
+    }
+
+    private func toastView(_ t: Toast) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            Text(t.text).font(.footnote).foregroundStyle(.white)
+            Spacer(minLength: 0)
+            if let note = t.note {
+                Menu {
+                    ForEach(drawers) { d in
+                        Button {
+                            note.drawer = d
+                            try? context.save()
+                            toast = Toast(text: "已改放「\(d.name)」", note: note)
+                        } label: {
+                            Label(d.name, systemImage: d.icon)
+                        }
+                    }
+                } label: {
+                    Text("改抽屜").font(.footnote.weight(.semibold)).foregroundStyle(.orange)
+                }
+            }
+        }
+        .padding(12)
+        .background(Theme.card2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    // MARK: - 週條
+
+    private var weekDays: [Date] {
+        let today = cal.startOfDay(for: Date())
+        guard let start = cal.dateInterval(of: .weekOfYear, for: today)?.start else { return [] }
+        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    private var weekStrip: some View {
+        HStack(spacing: 8) {
+            ForEach(Array(weekDays.enumerated()), id: \.offset) { idx, day in
+                let selected = cal.isDate(day, inSameDayAs: selectedDay)
+                let color = Theme.weekColors[idx % 7]
+                let hasTodo = todos.contains { t in
+                    guard let d = t.dueDate, !t.isDone else { return false }
+                    return cal.isDate(d, inSameDayAs: day)
+                }
+                Button {
+                    selectedDay = day
+                } label: {
+                    VStack(spacing: 6) {
+                        Text(weekdayLabel(day))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(selected ? .white : Theme.secondary)
+                        Text("\(cal.component(.day, from: day))")
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(.white)
+                        Circle()
+                            .fill(hasTodo ? Color.white : Color.clear)
+                            .frame(width: 5, height: 5)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(selected ? color : color.opacity(0.22))
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func weekdayLabel(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_Hant_TW")
+        f.dateFormat = "EEEEE"
+        return f.string(from: date)
+    }
+
+    // MARK: - 當天的事
+
+    private var dayTodos: [TodoItem] {
+        let isToday = cal.isDateInToday(selectedDay)
+        return todos.filter { t in
+            guard let d = t.dueDate else { return isToday && !t.isDone }
+            if cal.isDate(d, inSameDayAs: selectedDay) { return true }
+            return isToday && d < selectedDay && !t.isDone // 過期未完成的留在今天
+        }
+        .sorted { ($0.dueDate ?? .distantPast) < ($1.dueDate ?? .distantPast) }
+    }
+
+    private var todoSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(cal.isDateInToday(selectedDay) ? "今天的事" : "\(DateText.md(selectedDay)) 的事")
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.white)
+
+            if dayTodos.isEmpty {
+                Text("這天沒有待辦。在上面輸入「週五交報告」這類句子，會自動排進來。")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.secondary)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(dayTodos) { todo in
+                            TodoCard(todo: todo) {
+                                toggle(todo)
+                            } onDelete: {
+                                context.delete(todo)
+                                try? context.save()
+                                WidgetSync.refresh(context)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func toggle(_ todo: TodoItem) {
+        todo.isDone.toggle()
+        todo.doneAt = todo.isDone ? Date() : nil
+        try? context.save()
+        WidgetSync.refresh(context)
+    }
+
+    // MARK: - 今天翻到一則
+
+    /// 每天固定翻同一則：舊的優先（超過一天的），沒有就用全部。
+    private var dailyPick: Note? {
+        let cal = Calendar.current
+        let old = notes.filter { !cal.isDateInToday($0.createdAt) }
+        let pool = old.isEmpty ? notes : old
+        guard !pool.isEmpty else { return nil }
+        let dayNumber = cal.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        return pool[dayNumber % pool.count]
+    }
+
+    @ViewBuilder
+    private var discoverSection: some View {
+        if let pick = dailyPick {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("今天翻到一則")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.white)
+                Button { detailNote = pick } label: {
+                    NoteCard(note: pick)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: - 抽屜
+
+    private var drawerSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("抽屜")
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.white)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(drawers) { d in
+                        NavigationLink {
+                            DrawerDetailView(drawer: d)
+                        } label: {
+                            DrawerTile(drawer: d)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct TodoCard: View {
+    let todo: TodoItem
+    let onToggle: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                if let d = todo.dueDate {
+                    Text(todo.hasTime ? DateText.time(d) : DateText.relative(d))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(overdue ? Color.red : Theme.secondary)
+                }
+                Spacer()
+                Button(action: onToggle) {
+                    Image(systemName: todo.isDone ? "checkmark.circle.fill" : "circle")
+                        .font(.title2)
+                        .foregroundStyle(todo.isDone ? Color.green : Theme.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            Text(todo.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(todo.isDone ? Theme.tertiary : .white)
+                .strikethrough(todo.isDone)
+                .lineLimit(4)
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(width: 160, height: 120, alignment: .topLeading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contextMenu {
+            Button(role: .destructive, action: onDelete) { Label("刪除", systemImage: "trash") }
+        }
+    }
+
+    private var overdue: Bool {
+        guard let d = todo.dueDate, !todo.isDone else { return false }
+        return d < Calendar.current.startOfDay(for: Date())
+    }
+}

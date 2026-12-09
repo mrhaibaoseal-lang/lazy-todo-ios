@@ -3,6 +3,7 @@ name: Build unsigned IPA
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -93,6 +94,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish to private Feather source
+        if: github.event_name != 'pull_request'
         uses: mrhaibaoseal-lang/feather-source@main
         with:
           ipa: LazyTodo-unsigned.ipa

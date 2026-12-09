@@ -1,0 +1,254 @@
+import SwiftUI
+import SwiftData
+
+enum NotesMode: String, CaseIterable, Identifiable {
+    case card = "卡片", list = "清單", drawer = "抽屜"
+    var id: String { rawValue }
+}
+
+/// 筆記牆 B：深色兩欄錯落卡片；上方切換卡片／清單／抽屜，下面抽屜篩選膠囊。
+struct NotesView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Note.createdAt, order: .reverse) private var notes: [Note]
+    @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
+
+    @State private var mode: NotesMode = .card
+    @State private var filterDrawerID: UUID?
+    @State private var search = ""
+    @State private var detailNote: Note?
+    @State private var showNew = false
+    @State private var showDrawers = false
+
+    private var filtered: [Note] {
+        notes.filter { n in
+            if let id = filterDrawerID, n.drawer?.id != id { return false }
+            let q = search.trimmingCharacters(in: .whitespaces)
+            if q.isEmpty { return true }
+            return n.text.localizedCaseInsensitiveContains(q)
+                || (n.linkTitle ?? "").localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Picker("顯示方式", selection: $mode) {
+                        ForEach(NotesMode.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+
+                    if mode != .drawer { chips }
+
+                    switch mode {
+                    case .card: wall
+                    case .list: list
+                    case .drawer: drawerGrid
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 32)
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle("筆記")
+            .searchable(text: $search, prompt: "搜尋筆記")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showDrawers = true } label: { Image(systemName: "tray.2") }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showNew = true } label: { Image(systemName: "plus.circle.fill") }
+                }
+            }
+        }
+        .sheet(item: $detailNote) { NoteDetailSheet(note: $0) }
+        .sheet(isPresented: $showNew) { NewNoteSheet() }
+        .sheet(isPresented: $showDrawers) {
+            NavigationStack { DrawerManagerView() }
+        }
+    }
+
+    // MARK: 篩選膠囊
+
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip(title: "全部", icon: nil, color: .white, selected: filterDrawerID == nil) {
+                    filterDrawerID = nil
+                }
+                ForEach(drawers) { d in
+                    chip(title: d.name, icon: d.icon, color: d.tint, selected: filterDrawerID == d.id) {
+                        filterDrawerID = (filterDrawerID == d.id) ? nil : d.id
+                    }
+                }
+            }
+        }
+    }
+
+    private func chip(title: String, icon: String?, color: Color, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let icon { Image(systemName: icon).font(.caption) }
+                Text(title).font(.footnote.weight(.semibold))
+            }
+            .foregroundStyle(selected ? Color.black : color)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Capsule().fill(selected ? color : Theme.card))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 卡片牆（兩欄錯落）
+
+    private var wall: some View {
+        let items = filtered
+        let left = items.enumerated().filter { $0.offset % 2 == 0 }.map { $0.element }
+        let right = items.enumerated().filter { $0.offset % 2 == 1 }.map { $0.element }
+        return Group {
+            if items.isEmpty {
+                emptyView
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    column(left)
+                    column(right)
+                }
+            }
+        }
+    }
+
+    private func column(_ items: [Note]) -> some View {
+        LazyVStack(spacing: 12) {
+            ForEach(items) { note in
+                Button { detailNote = note } label: { NoteCard(note: note) }
+                    .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    // MARK: 清單（依今天／昨天／本週／更早分段）
+
+    private var list: some View {
+        let groups = Dictionary(grouping: filtered) { DateText.section($0.createdAt) }
+        return Group {
+            if filtered.isEmpty {
+                emptyView
+            } else {
+                VStack(alignment: .leading, spacing: 18) {
+                    ForEach(["今天", "昨天", "本週", "更早"], id: \.self) { key in
+                        if let rows = groups[key], !rows.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(key).font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
+                                ForEach(rows) { note in
+                                    Button { detailNote = note } label: { listRow(note) }
+                                        .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func listRow(_ note: Note) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: note.drawer.displayIcon)
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(note.drawer.tint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(note.headline).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                Text(note.drawer.displayName + (note.sourceName.map { "・\($0)" } ?? ""))
+                    .font(.caption).foregroundStyle(Theme.secondary)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.tertiary)
+        }
+        .padding(10)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    // MARK: 抽屜
+
+    private var drawerGrid: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 18) {
+            ForEach(drawers) { d in
+                NavigationLink { DrawerDetailView(drawer: d) } label: {
+                    DrawerTile(drawer: d, size: 150)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var emptyView: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "square.and.pencil").font(.largeTitle).foregroundStyle(Theme.tertiary)
+            Text("還沒有筆記").font(.headline).foregroundStyle(.white)
+            Text("到「今日」頁的輸入框，或按右上角 ＋ 新增").font(.footnote).foregroundStyle(Theme.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 60)
+    }
+}
+
+// MARK: - 抽屜內頁（像專輯頁）
+
+struct DrawerDetailView: View {
+    let drawer: Drawer
+    @State private var detailNote: Note?
+
+    private var sortedNotes: [Note] {
+        drawer.notes.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(LinearGradient(colors: [drawer.tint, drawer.tint.opacity(0.4)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Image(systemName: drawer.icon)
+                        .font(.system(size: 70, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+                }
+                .frame(width: 200, height: 200)
+                .padding(.top, 8)
+
+                VStack(spacing: 4) {
+                    Text(drawer.name).font(.title.weight(.bold)).foregroundStyle(.white)
+                    Text("\(drawer.notes.count) 則筆記").font(.footnote).foregroundStyle(Theme.secondary)
+                }
+
+                Button {
+                    detailNote = drawer.notes.randomElement()
+                } label: {
+                    Label("隨機抽一個", systemImage: "shuffle")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(drawer.tint, in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                .disabled(drawer.notes.isEmpty)
+                .opacity(drawer.notes.isEmpty ? 0.4 : 1)
+
+                VStack(spacing: 10) {
+                    ForEach(sortedNotes) { note in
+                        Button { detailNote = note } label: { NoteCard(note: note) }
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 32)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .toolbar(.visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $detailNote) { NoteDetailSheet(note: $0) }
+    }
+}

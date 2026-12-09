@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import UIKit
 
 // 整個 App 只有這一個 @main（小工具那邊用的是 WidgetBundle 的 @main，屬於另一個 target）。
@@ -6,10 +7,16 @@ import UIKit
 struct LazyTodoApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    init() {
+        DrawerDefaults.seedIfNeeded(Persistence.shared.mainContext)
+    }
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
+                .preferredColorScheme(.dark)
         }
+        .modelContainer(Persistence.shared)
     }
 }
 
