@@ -116,8 +116,7 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
         if let s = info["todoID"] as? String, let id = UUID(uuidString: s),
            let todo = (try? ctx.fetch(FetchDescriptor<TodoItem>(predicate: #Predicate { $0.id == id })))?.first {
             if action == doneActionID {
-                todo.isDone = true
-                todo.doneAt = Date()
+                TodoOps.setDone(todo, true, in: ctx)
             } else if action == snoozeActionID {
                 let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date())) ?? Date()
                 if todo.hasTime, let d = todo.dueDate {

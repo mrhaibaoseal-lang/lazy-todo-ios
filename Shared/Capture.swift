@@ -48,7 +48,14 @@ enum Capture {
 
         let drawers = (try? context.fetch(FetchDescriptor<Drawer>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
         let url = LinkTools.firstURL(in: trimmed)
-        let parsed = DateParser.parse(trimmed, now: now)
+        // 重複／#清單／! 只在短句裡解析，長文字維持只看日期（避免長筆記裡的「每天」誤變待辦）
+        let isShort = trimmed.count <= 30 && !trimmed.contains("\n")
+        let smart: TodoInput.Result = {
+            if isShort { return TodoInput.parse(trimmed, now: now) }
+            let p = DateParser.parse(trimmed, now: now)
+            return TodoInput.Result(title: trimmed, date: p?.date, hasTime: p?.hasTime ?? false, rule: RepeatRule(), listName: nil, flagged: false)
+        }()
+        let parsed: ParsedDate? = smart.date.map { ParsedDate(date: $0, hasTime: smart.hasTime) }
         let shortTodoOnly = parsed != nil && url == nil && trimmed.count <= 30 && !trimmed.contains("\n")
 
         var outcome = CaptureOutcome()
@@ -67,9 +74,15 @@ enum Capture {
 
         if let parsed {
             let firstLine = trimmed.components(separatedBy: .newlines).first ?? trimmed
-            let title = String(firstLine.prefix(40))
-            let todo = TodoItem(title: title, dueDate: parsed.date, hasTime: parsed.hasTime)
+            let title = outcome.note == nil ? smart.title : String(TodoInput.parse(firstLine, now: now).title.prefix(40))
+            let todo = TodoItem(title: String(title.prefix(40)), dueDate: parsed.date, hasTime: parsed.hasTime)
             todo.sourceNoteID = outcome.note?.id
+            todo.rule = smart.rule
+            todo.isFlagged = smart.flagged
+            if let n = smart.listName {
+                let lists = (try? context.fetch(FetchDescriptor<TodoList>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
+                todo.list = lists.first { $0.name == n } ?? lists.first { $0.name.contains(n) || n.contains($0.name) }
+            }
             context.insert(todo)
             outcome.todo = todo
             outcome.note?.dueDate = parsed.date

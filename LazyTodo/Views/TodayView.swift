@@ -15,6 +15,7 @@ struct TodayView: View {
     @State private var input = ""
     @State private var toast: Toast?
     @State private var detailNote: Note?
+    @State private var showSettings = false
     @FocusState private var inputFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var photoItems: [PhotosPickerItem] = []
@@ -60,6 +61,7 @@ struct TodayView: View {
         .sheet(item: $detailNote) { note in
             NoteDetailSheet(note: note)
         }
+        .sheet(isPresented: $showSettings) { SettingsView() }
         .onAppear(perform: checkClipboard)
         .onChange(of: router.quickTick) { _, _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { inputFocused = true }
@@ -76,13 +78,25 @@ struct TodayView: View {
     // MARK: - 標題與輸入
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(DateText.mdE(Date()))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.secondary)
-            Text("今天")
-                .font(.system(size: 38, weight: .bold))
-                .foregroundStyle(.white)
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(DateText.mdE(Date()))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.secondary)
+                Text("今天")
+                    .font(.system(size: 38, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            Spacer()
+            Button { showSettings = true } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 40, height: 40)
+                    .glass(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("設定")
         }
         .padding(.top, 12)
     }
@@ -411,10 +425,7 @@ struct TodayView: View {
     }
 
     private func toggle(_ todo: TodoItem) {
-        todo.isDone.toggle()
-        todo.doneAt = todo.isDone ? Date() : nil
-        try? context.save()
-        WidgetSync.refresh(context)
+        TodoOps.setDone(todo, !todo.isDone, in: context)
     }
 
     // MARK: - 今天翻到一則

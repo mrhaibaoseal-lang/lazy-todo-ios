@@ -5,6 +5,7 @@ import UIKit
 
 struct SettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
     @Query private var notes: [Note]
     @Query private var todos: [TodoItem]
     @Query(filter: #Predicate<Note> { $0.archived }) private var archivedNotes: [Note]
@@ -81,6 +82,11 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("設定")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
         }
         .onAppear(perform: reloadAll)
         .onChange(of: scenePhase) { _, phase in

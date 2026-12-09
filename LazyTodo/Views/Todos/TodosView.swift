@@ -1,0 +1,408 @@
+import SwiftUI
+import SwiftData
+
+/// 待辦頁 T1：總覽四格、清單膠囊、依日期分段、底部輸入條。
+struct TodosView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \TodoItem.createdAt) private var todos: [TodoItem]
+    @Query(sort: \TodoList.sortIndex) private var lists: [TodoList]
+
+    enum Tile: String, CaseIterable, Identifiable {
+        case today = "今天", scheduled = "排程", flagged = "重要", noDate = "沒日期"
+        var id: String { rawValue }
+        var icon: String {
+            switch self {
+            case .today: return "sun.max.fill"
+            case .scheduled: return "calendar"
+            case .flagged: return "star.fill"
+            case .noDate: return "tray.fill"
+            }
+        }
+        var color: Color {
+            switch self {
+            case .today: return .blue
+            case .scheduled: return .red
+            case .flagged: return .orange
+            case .noDate: return Color(white: 0.6)
+            }
+        }
+    }
+
+    enum SortMode: String, CaseIterable, Identifiable {
+        case time = "依時間", created = "依建立順序", flagged = "重要優先"
+        var id: String { rawValue }
+    }
+
+    @State private var tile: Tile?
+    @State private var selectedList: TodoList?
+    @State private var showDone = false
+    @State private var sortMode: SortMode = .time
+    @State private var input = ""
+    @State private var detail: TodoItem?
+    @State private var showNewList = false
+    @FocusState private var inputFocused: Bool
+
+    private var cal: Calendar { Calendar.current }
+    private var startToday: Date { cal.startOfDay(for: Date()) }
+
+    // MARK: - 資料
+
+    private var scoped: [TodoItem] {
+        guard let l = selectedList else { return todos }
+        return todos.filter { $0.list?.id == l.id }
+    }
+
+    private var open: [TodoItem] { scoped.filter { !$0.isDone } }
+
+    private func matches(_ t: TodoItem, _ tile: Tile) -> Bool {
+        switch tile {
+        case .today:
+            guard let d = t.dueDate else { return false }
+            return d < cal.date(byAdding: .day, value: 1, to: startToday)!
+        case .scheduled: return t.dueDate != nil
+        case .flagged: return t.isFlagged
+        case .noDate: return t.dueDate == nil
+        }
+    }
+
+    private var filtered: [TodoItem] {
+        guard let tile else { return open }
+        return open.filter { matches($0, tile) }
+    }
+
+    private func sorted(_ items: [TodoItem]) -> [TodoItem] {
+        switch sortMode {
+        case .time:
+            return items.sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
+        case .created:
+            return items.sorted { $0.createdAt < $1.createdAt }
+        case .flagged:
+            return items.sorted {
+                if $0.isFlagged != $1.isFlagged { return $0.isFlagged }
+                return ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture)
+            }
+        }
+    }
+
+    private struct TodoGroup: Identifiable {
+        let id: String
+        let title: String
+        let color: Color
+        let items: [TodoItem]
+        var isOverdue = false
+        var showDate = false
+    }
+
+    private var groups: [TodoGroup] {
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: startToday)!
+        let dayAfter = cal.date(byAdding: .day, value: 2, to: startToday)!
+        let items = filtered
+        func pick(_ f: (Date) -> Bool) -> [TodoItem] {
+            sorted(items.filter { $0.dueDate.map(f) ?? false })
+        }
+        var result: [TodoGroup] = []
+        let overdue = pick { $0 < startToday }
+        if !overdue.isEmpty { result.append(TodoGroup(id: "overdue", title: "過期", color: .red, items: overdue, isOverdue: true, showDate: true)) }
+        let today = pick { $0 >= startToday && $0 < tomorrow }
+        if !today.isEmpty { result.append(TodoGroup(id: "today", title: "今天", color: .white, items: today)) }
+        let tmr = pick { $0 >= tomorrow && $0 < dayAfter }
+        if !tmr.isEmpty { result.append(TodoGroup(id: "tomorrow", title: "明天", color: .white, items: tmr)) }
+        let later = pick { $0 >= dayAfter }
+        if !later.isEmpty { result.append(TodoGroup(id: "later", title: "之後", color: .white, items: later, showDate: true)) }
+        let none = sorted(items.filter { $0.dueDate == nil })
+        if !none.isEmpty { result.append(TodoGroup(id: "none", title: "沒有日期", color: .white, items: none)) }
+        return result
+    }
+
+    private var doneItems: [TodoItem] {
+        scoped.filter { $0.isDone }.sorted { ($0.doneAt ?? .distantPast) > ($1.doneAt ?? .distantPast) }
+    }
+
+    private func count(_ tile: Tile) -> Int { open.filter { matches($0, tile) }.count }
+
+    // MARK: - 畫面
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    header
+                    tiles
+                    listPills
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 18))
+
+                ForEach(groups) { g in
+                    Section {
+                        ForEach(g.items) { t in
+                            row(t, showDate: g.showDate)
+                        }
+                    } header: {
+                        HStack {
+                            Text(g.title).font(.headline).foregroundStyle(g.color)
+                            Text("\(g.items.count)").font(.subheadline).foregroundStyle(Theme.tertiary)
+                            Spacer()
+                            if g.isOverdue {
+                                Button("全部移到今天") { TodoOps.moveToToday(g.items, in: context) }
+                                    .font(.footnote.weight(.semibold))
+                            }
+                        }
+                        .textCase(nil)
+                    }
+                    .listRowBackground(Theme.card)
+                    .listRowSeparatorTint(Color.white.opacity(0.08))
+                }
+
+                if groups.isEmpty { emptyState }
+
+                if !doneItems.isEmpty {
+                    Section {
+                        Button {
+                            withAnimation { showDone.toggle() }
+                        } label: {
+                            HStack {
+                                Text("已完成 \(doneItems.count) 件").foregroundStyle(Theme.secondary)
+                                Spacer()
+                                Image(systemName: showDone ? "chevron.up" : "chevron.down").foregroundStyle(Theme.tertiary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        if showDone {
+                            ForEach(doneItems.prefix(50)) { t in row(t, showDate: true) }
+                        }
+                    }
+                    .listRowBackground(Theme.card)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) { inputBar }
+            .sheet(item: $detail) { TodoDetailSheet(todo: $0) }
+            .sheet(isPresented: $showNewList) { TodoListEditSheet(list: nil) }
+        }
+    }
+
+    private func row(_ t: TodoItem, showDate: Bool) -> some View {
+        TodoRow(todo: t, showDate: showDate) {
+            withAnimation { TodoOps.setDone(t, !t.isDone, in: context) }
+        }
+        .onTapGesture { detail = t }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button {
+                withAnimation { TodoOps.setDone(t, !t.isDone, in: context) }
+            } label: { Label(t.isDone ? "取消完成" : "完成", systemImage: "checkmark") }
+                .tint(.green)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                withAnimation { TodoOps.delete(t, in: context) }
+            } label: { Label("刪除", systemImage: "trash") }
+            if !t.isDone {
+                Button {
+                    withAnimation { TodoOps.snooze(t, in: context) }
+                } label: { Label("延一天", systemImage: "arrow.turn.down.right") }
+                    .tint(.orange)
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("還有 \(open.count) 件沒做完")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.secondary)
+                Text("待辦")
+                    .font(.system(size: 38, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            Spacer()
+            Menu {
+                Picker("排序", selection: $sortMode) {
+                    ForEach(SortMode.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Toggle("顯示已完成", isOn: $showDone)
+            } label: {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 40, height: 40)
+                    .glass(Circle())
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private var tiles: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            ForEach(Tile.allCases) { t in
+                Button {
+                    withAnimation { tile = (tile == t) ? nil : t }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Image(systemName: t.icon).font(.title3).foregroundStyle(t.color)
+                            Text(t.rawValue).font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
+                        }
+                        Spacer()
+                        Text("\(count(t))").font(.system(size: 28, weight: .bold)).foregroundStyle(.white)
+                    }
+                    .padding(12)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(tile == t ? t.color : .clear, lineWidth: 2)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var listPills: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                pill(title: "全部", color: nil, selected: selectedList == nil) { selectedList = nil }
+                ForEach(lists) { l in
+                    pill(title: l.name, color: DrawerColor.color(for: l.colorKey), selected: selectedList?.id == l.id) {
+                        selectedList = l
+                    }
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            if selectedList?.id == l.id { selectedList = nil }
+                            context.delete(l)
+                            try? context.save()
+                        } label: { Label("刪除清單（待辦保留）", systemImage: "trash") }
+                    }
+                }
+                Button { showNewList = true } label: {
+                    Label("清單", systemImage: "plus")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .foregroundStyle(Theme.secondary)
+                        .overlay(Capsule().stroke(Color.white.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: [3])))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func pill(title: String, color: Color?, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let color { Circle().fill(color).frame(width: 8, height: 8) }
+                Text(title).font(.footnote.weight(.semibold))
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .foregroundStyle(selected ? Color.black : .white)
+            .background(selected ? Color.white : Theme.card, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var emptyState: some View {
+        Section {
+            HStack(spacing: 14) {
+                IconView(ref: IconRef.emoji("couch"), size: 48)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("沒有待辦，可以耍廢").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    Text("在下面輸入「每週一 9點交週報 #學校 !」").font(.footnote).foregroundStyle(Theme.secondary)
+                }
+            }
+            .padding(.vertical, 6)
+        }
+        .listRowBackground(Theme.card)
+    }
+
+    private var inputBar: some View {
+        HStack(spacing: 8) {
+            TextField("每週一 9點交週報 #學校 !", text: $input)
+                .focused($inputFocused)
+                .submitLabel(.send)
+                .onSubmit(submit)
+                .padding(.leading, 6)
+            Button(action: submit) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(input.trimmingCharacters(in: .whitespaces).isEmpty ? Theme.tertiary : Color.orange)
+            }
+            .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .glass(Capsule())
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+
+    private func submit() {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        input = ""
+        if TodoInput.makeTodo(from: text, in: context, defaultList: selectedList) != nil {
+            try? context.save()
+            WidgetSync.refresh(context)
+            Task { await ReviewScheduler.reschedule(context) }
+        }
+    }
+}
+
+/// 新增／改清單：名稱＋顏色。
+struct TodoListEditSheet: View {
+    let list: TodoList?
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \TodoList.sortIndex) private var lists: [TodoList]
+    @State private var name = ""
+    @State private var colorKey = "blue"
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("名稱") { TextField("例如：學校", text: $name) }
+                Section("顏色") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 14) {
+                        ForEach(DrawerColor.allCases, id: \.rawValue) { c in
+                            Button { colorKey = c.rawValue } label: {
+                                Circle().fill(c.color).frame(width: 34, height: 34)
+                                    .overlay(Circle().stroke(Color.white, lineWidth: colorKey == c.rawValue ? 3 : 0))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+            .navigationTitle(list == nil ? "新增清單" : "編輯清單")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("儲存") { save() }
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                if let list { name = list.name; colorKey = list.colorKey }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func save() {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        if let list {
+            list.name = n
+            list.colorKey = colorKey
+        } else {
+            context.insert(TodoList(name: n, colorKey: colorKey, sortIndex: (lists.map { $0.sortIndex }.max() ?? -1) + 1))
+        }
+        try? context.save()
+        dismiss()
+    }
+}
