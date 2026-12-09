@@ -40,6 +40,7 @@ struct TodosView: View {
     @State private var input = ""
     @State private var detail: TodoItem?
     @State private var showNewList = false
+    @State private var editingList: TodoList?
     @FocusState private var inputFocused: Bool
 
     private var cal: Calendar { Calendar.current }
@@ -184,6 +185,7 @@ struct TodosView: View {
             .safeAreaInset(edge: .bottom) { inputBar }
             .sheet(item: $detail) { TodoDetailSheet(todo: $0) }
             .sheet(isPresented: $showNewList) { TodoListEditSheet(list: nil) }
+            .sheet(item: $editingList) { TodoListEditSheet(list: $0) }
         }
     }
 
@@ -273,6 +275,7 @@ struct TodosView: View {
                         selectedList = l
                     }
                     .contextMenu {
+                        Button { editingList = l } label: { Label("改名稱與顏色", systemImage: "pencil") }
                         Button(role: .destructive) {
                             if selectedList?.id == l.id { selectedList = nil }
                             context.delete(l)
