@@ -21,7 +21,7 @@ extension Drawer {
 extension Optional where Wrapped == Drawer {
     var tint: Color { self?.tint ?? DrawerColor.gray.color }
     var displayName: String { self?.name ?? "未分類" }
-    var displayIcon: String { self?.icon ?? "tray" }
+    var displayIcon: String { self?.icon ?? IconRef.uncategorized }
 }
 
 enum DateText {
@@ -90,5 +90,19 @@ extension Note {
     var coverTint: Color {
         if let k = coverColorKey { return DrawerColor.color(for: k) }
         return drawer.tint
+    }
+}
+
+/// 選單裡的「圖示＋文字」。
+struct IconLabel: View {
+    let title: String
+    let ref: String?
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            IconView(ref: ref, size: 20)
+        }
     }
 }

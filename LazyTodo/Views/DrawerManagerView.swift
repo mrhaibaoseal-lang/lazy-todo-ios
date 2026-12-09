@@ -18,10 +18,9 @@ struct DrawerManagerView: View {
                         DrawerEditView(drawer: d)
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: d.icon)
-                                .foregroundStyle(.white)
-                                .frame(width: 32, height: 32)
-                                .background(d.tint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            IconView(ref: d.icon, size: 28)
+                                .frame(width: 34, height: 34)
+                                .background(d.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             Text(d.name)
                             Spacer()
                             Text("\(d.notes.count)").foregroundStyle(.secondary)
@@ -62,7 +61,7 @@ struct DrawerManagerView: View {
     }
 
     private func addDrawer() {
-        let d = Drawer(name: "新抽屜", icon: "folder", colorKey: "blue", sortIndex: drawers.count)
+        let d = Drawer(name: "新抽屜", icon: "emoji:bookmark_tabs", colorKey: "blue", sortIndex: drawers.count)
         context.insert(d)
         try? context.save()
         newDrawer = d
@@ -118,6 +117,7 @@ struct DrawerEditView: View {
     var isNew = false
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @State private var showIconPicker = false
 
     private let icons = [
         "tray", "calendar.badge.clock", "fork.knife", "film", "wand.and.stars", "lightbulb",
@@ -156,18 +156,14 @@ struct DrawerEditView: View {
                 .padding(.vertical, 6)
             }
             Section("圖示") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 14) {
-                    ForEach(icons, id: \.self) { name in
-                        Image(systemName: name)
-                            .font(.title3)
-                            .frame(width: 40, height: 40)
-                            .foregroundStyle(drawer.icon == name ? Color.white : Color.secondary)
-                            .background(drawer.icon == name ? drawer.tint : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .onTapGesture { drawer.icon = name }
+                Button { showIconPicker = true } label: {
+                    HStack(spacing: 12) {
+                        IconView(ref: drawer.icon, size: 44)
+                        Text("更換圖示（圖示庫、App、上傳、自己畫）").foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .padding(.vertical, 6)
             }
             Section {
                 TextField("用「、」分開，例如：咖啡、餐廳", text: keywordsText, axis: .vertical)
@@ -187,5 +183,6 @@ struct DrawerEditView: View {
             }
         }
         .onDisappear { try? context.save() }
+        .sheet(isPresented: $showIconPicker) { IconPickerSheet { drawer.icon = $0 } }
     }
 }

@@ -9,6 +9,7 @@ struct LazyTodoApp: App {
 
     init() {
         DrawerDefaults.seedIfNeeded(Persistence.shared.mainContext)
+        DrawerDefaults.migrateIcons(Persistence.shared.mainContext)
     }
 
     var body: some Scene {

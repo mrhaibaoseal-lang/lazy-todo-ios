@@ -177,7 +177,7 @@ struct TodayView: View {
 
     private var clipboardBanner: some View {
         HStack(spacing: 10) {
-            Image(systemName: "doc.on.clipboard").foregroundStyle(.orange)
+            IconView(ref: IconRef.emoji("clipboard"), size: 26)
             Text("要存剛剛複製的內容嗎？").font(.footnote).foregroundStyle(.white)
             Spacer(minLength: 0)
             Button("略過") { dismissClipboard(save: false) }
@@ -202,7 +202,7 @@ struct TodayView: View {
                             try? context.save()
                             toast = Toast(text: "已改放「\(d.name)」", note: note)
                         } label: {
-                            Label(d.name, systemImage: d.icon)
+                            IconLabel(title: d.name, ref: d.icon)
                         }
                     }
                 } label: {
@@ -224,32 +224,41 @@ struct TodayView: View {
 
     private var weekStrip: some View {
         HStack(spacing: 8) {
-            ForEach(Array(weekDays.enumerated()), id: \.offset) { idx, day in
+            ForEach(Array(weekDays.enumerated()), id: \.offset) { _, day in
                 let selected = cal.isDate(day, inSameDayAs: selectedDay)
-                let color = Theme.weekColors[idx % 7]
-                let hasTodo = todos.contains { t in
+                let isToday = cal.isDateInToday(day)
+                let count = todos.filter { t in
                     guard let d = t.dueDate, !t.isDone else { return false }
                     return cal.isDate(d, inSameDayAs: day)
-                }
+                }.count
                 Button {
                     selectedDay = day
                 } label: {
                     VStack(spacing: 6) {
                         Text(weekdayLabel(day))
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(selected ? .white : Theme.secondary)
+                            .foregroundStyle(Theme.secondary)
                         Text("\(cal.component(.day, from: day))")
                             .font(.headline.weight(.bold))
-                            .foregroundStyle(.white)
-                        Circle()
-                            .fill(hasTodo ? Color.white : Color.clear)
-                            .frame(width: 5, height: 5)
+                            .foregroundStyle(isToday ? Color.orange : .white)
+                        // 忙碌條：這天有幾件事（0～3 格亮橘）
+                        HStack(spacing: 2) {
+                            ForEach(0..<3, id: \.self) { i in
+                                Capsule()
+                                    .fill(i < count ? Color.orange : Color.white.opacity(0.15))
+                                    .frame(width: 6, height: 3)
+                            }
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
                     .background(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(selected ? color : color.opacity(0.22))
+                            .fill(Color.white.opacity(selected ? 0.12 : 0.06))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(isToday ? Color.orange : Color.white.opacity(selected ? 0.35 : 0.1), lineWidth: isToday ? 1.5 : 0.5)
                     )
                 }
                 .buttonStyle(.plain)
@@ -283,11 +292,17 @@ struct TodayView: View {
                 .foregroundStyle(.white)
 
             if dayTodos.isEmpty {
-                Text("這天沒有待辦。在上面輸入「週五交報告」這類句子，會自動排進來。")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondary)
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 14) {
+                    IconView(ref: IconRef.emoji("couch"), size: 56)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(cal.isDateInToday(selectedDay) ? "今天沒事，可以耍廢" : "這天沒有待辦")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        Text("輸入「週五交報告」這類句子，會自動排進來。")
+                            .font(.footnote).foregroundStyle(Theme.secondary)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {

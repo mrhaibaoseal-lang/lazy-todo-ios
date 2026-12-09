@@ -59,7 +59,7 @@ enum WidgetData {
                      title: n.headline.isEmpty ? "（無標題）" : n.headline,
                      drawerName: n.drawer?.name ?? "未分類",
                      colorKey: n.drawer?.colorKey ?? "gray",
-                     icon: n.drawer?.icon ?? "tray",
+                     icon: n.drawer?.icon ?? IconRef.uncategorized,
                      thumb: n.photoFileNames.first)
         }
         return WidgetEntry(date: Date(), noAppGroup: false, todos: open, doneCount: done, notes: Array(notes))
@@ -69,7 +69,7 @@ enum WidgetData {
 struct DataProvider: TimelineProvider {
     func placeholder(in context: Context) -> WidgetEntry {
         WidgetEntry(date: Date(), noAppGroup: false, todos: ["交統計報告", "還朋友錢"], doneCount: 1,
-                    notes: [NoteSnap(id: UUID(), title: "調光技巧", drawerName: "技巧", colorKey: "teal", icon: "wand.and.stars", thumb: nil)])
+                    notes: [NoteSnap(id: UUID(), title: "調光技巧", drawerName: "技巧", colorKey: "teal", icon: "emoji:magic_wand", thumb: nil)])
     }
 
     func getSnapshot(in context: Context, completion: @escaping (WidgetEntry) -> Void) {
@@ -149,7 +149,7 @@ struct NoteMini: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             HStack(spacing: 4) {
-                Image(systemName: note.icon).font(.system(size: 9))
+                IconView(ref: note.icon, size: 14)
                 Text(note.drawerName).font(.system(size: 10, weight: .semibold))
             }
             .foregroundStyle(tint)

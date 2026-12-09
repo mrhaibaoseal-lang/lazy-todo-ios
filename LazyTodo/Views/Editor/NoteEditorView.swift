@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import PhotosUI
 
 /// 全螢幕筆記編輯器：封面（玻璃圓形按鈕）、標題、屬性膠囊、區塊內容。
 struct NoteEditorView: View {
@@ -16,8 +17,10 @@ struct NoteEditorView: View {
     @State private var deleted = false
     @State private var savingTemplate = false
     @State private var templateName = ""
+    @State private var showIconPicker = false
+    @State private var coverPhotoPicker = false
+    @State private var coverPhotoItem: PhotosPickerItem?
 
-    private let icons = ["doc.text", "film", "lightbulb", "star", "heart", "book", "graduationcap", "camera", "cart", "fork.knife", "bolt", "flag"]
 
     var body: some View {
         NavigationStack {
@@ -30,6 +33,18 @@ struct NoteEditorView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: load)
+        .sheet(isPresented: $showIconPicker) { IconPickerSheet { note.iconName = $0 } }
+        .photosPicker(isPresented: $coverPhotoPicker, selection: $coverPhotoItem, matching: .images)
+        .onChange(of: coverPhotoItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let name = PhotoStore.save(data: data) {
+                    note.coverPhoto = name
+                    note.coverStyle = "photo"
+                }
+                coverPhotoItem = nil
+            }
+        }
         .onChange(of: blocks) { _, _ in persist() }
         .onChange(of: title) { _, _ in persist() }
         .onDisappear { finish() }
@@ -96,7 +111,7 @@ struct NoteEditorView: View {
             if copy[i].type == .image { copy[i].photo = nil }
         }
         copy.removeAll { $0.type == .image }
-        let t = UserTemplate(name: name, icon: note.iconName ?? "doc.text", summary: "",
+        let t = UserTemplate(name: name, icon: note.iconName ?? note.drawer.displayIcon, summary: "",
                              blocks: copy, isScript: note.isScript, drawerName: note.drawer?.name)
         context.insert(t)
         try? context.save()
@@ -130,23 +145,38 @@ struct NoteEditorView: View {
     private var headerView: some View {
         VStack(alignment: .leading, spacing: 14) {
             cover
-            TextField("標題", text: $title, axis: .vertical)
-                .font(.system(size: 30, weight: .bold))
-                .foregroundStyle(.white)
+            HStack(alignment: .top, spacing: 10) {
+                Button { showIconPicker = true } label: {
+                    IconView(ref: note.iconName ?? note.drawer.displayIcon, size: 40)
+                }
+                .buttonStyle(.plain)
+                TextField("標題", text: $title, axis: .vertical)
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(.white)
+            }
             chips
         }
     }
 
-    private var cover: some View {
-        ZStack(alignment: .bottomLeading) {
+    private var coverBackground: some View {
+        ZStack {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .fill(LinearGradient(colors: [note.coverTint, note.coverTint.opacity(0.35)],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
-            Image(systemName: note.iconName ?? note.drawer.displayIcon)
-                .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.95))
-                .padding(18)
+            if note.coverStyle == "photo", let name = note.coverPhoto, let img = PhotoStore.load(name, thumb: false) {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity, maxHeight: 130)
+                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            } else if note.coverStyle == "icon" {
+                IconView(ref: note.iconName ?? note.drawer.displayIcon, size: 96)
+            }
         }
+    }
+
+    private var cover: some View {
+        coverBackground
         .frame(height: 130)
         .overlay(alignment: .topLeading) {
             glassButton("chevron.left") { dismiss() }.padding(12)
@@ -160,11 +190,14 @@ struct NoteEditorView: View {
                         }
                         Button("跟著抽屜") { note.coverColorKey = nil }
                     }
-                    Menu("圖示") {
-                        ForEach(icons, id: \.self) { i in
-                            Button { note.iconName = i } label: { Label(i, systemImage: i) }
-                        }
-                        Button("跟著抽屜") { note.iconName = nil }
+                    Menu("封面樣式") {
+                        Button { note.coverStyle = nil } label: { Label("純色", systemImage: "square.fill") }
+                        Button { note.coverStyle = "icon" } label: { Label("大張圖示", systemImage: "face.smiling") }
+                        Button { coverPhotoPicker = true } label: { Label("照片…", systemImage: "photo") }
+                    }
+                    Button { showIconPicker = true } label: { Label("更換圖示", systemImage: "face.smiling") }
+                    if note.iconName != nil {
+                        Button { note.iconName = nil } label: { Label("圖示跟著抽屜", systemImage: "arrow.uturn.backward") }
                     }
                     Button {
                         templateName = title
@@ -210,17 +243,17 @@ struct NoteEditorView: View {
             HStack(spacing: 8) {
                 Menu {
                     ForEach(drawers) { d in
-                        Button { note.drawer = d } label: { Label(d.name, systemImage: d.icon) }
+                        Button { note.drawer = d } label: { IconLabel(title: d.name, ref: d.icon) }
                     }
                     Button { note.drawer = nil } label: { Label("未分類", systemImage: "tray") }
                 } label: {
                     chip(note.drawer.displayName, icon: note.drawer.displayIcon, color: note.drawer.tint)
                 }
                 if let p = parsed {
-                    chip(DateText.mdE(p.date), icon: "calendar", color: .orange)
+                    chip(DateText.mdE(p.date), icon: "sf:calendar", color: .orange)
                 }
                 if progress.total > 0 {
-                    chip("\(progress.done)/\(progress.total)", icon: "checkmark.circle", color: Theme.accent)
+                    chip("\(progress.done)/\(progress.total)", icon: "sf:checkmark.circle", color: Theme.accent)
                 }
             }
         }
@@ -228,7 +261,7 @@ struct NoteEditorView: View {
 
     private func chip(_ text: String, icon: String, color: Color) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: icon).font(.caption)
+            IconView(ref: icon, size: 16)
             Text(text).font(.footnote.weight(.semibold))
         }
         .foregroundStyle(color)

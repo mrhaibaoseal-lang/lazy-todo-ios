@@ -24,8 +24,12 @@ targets:
     sources:
       - path: LazyTodo
       - path: Shared
+      - path: Assets/Icons.xcassets
+      - path: Assets/AppIcons.xcassets
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIconDark AppIconMono"
         PRODUCT_NAME: LazyTodo
         PRODUCT_BUNDLE_IDENTIFIER: com.mrhai.lazytodo
         INFOPLIST_FILE: Config/LazyTodo-Info.plist
@@ -44,6 +48,7 @@ targets:
     sources:
       - path: LazyTodoWidget
       - path: Shared
+      - path: Assets/Icons.xcassets
     settings:
       base:
         PRODUCT_NAME: LazyTodoWidget
@@ -60,6 +65,7 @@ targets:
     sources:
       - path: LazyTodoShare
       - path: Shared
+      - path: Assets/Icons.xcassets
     settings:
       base:
         PRODUCT_NAME: LazyTodoShare

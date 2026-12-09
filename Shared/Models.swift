@@ -45,6 +45,8 @@ final class Note {
     var coverColorKey: String? = nil
     var isScript: Bool = false         // 劇本模式
     var archived: Bool = false         // 收起來（草稿 3 天沒動、使用者選「收起來」）
+    var coverStyle: String? = nil      // color / icon / photo
+    var coverPhoto: String? = nil
 
     init(text: String) {
         self.text = text
@@ -72,6 +74,7 @@ final class TodoItem {
 
 extension Note {
     var url: URL? { urlString.flatMap(URL.init(string:)) }
+    var sourceSlug: String? { AppSource.slug(for: url) }
 
     private var lines: [String] {
         text.components(separatedBy: .newlines)
@@ -102,14 +105,14 @@ extension Note {
 final class UserTemplate {
     var id: UUID = UUID()
     var name: String = ""
-    var icon: String = "doc.text"
+    var icon: String = "emoji:memo"
     var summary: String = ""
     var blocksData: Data? = nil
     var isScript: Bool = false
     var drawerName: String? = nil
     var createdAt: Date = Date()
 
-    init(name: String, icon: String = "doc.text", summary: String = "", blocks: [Block], isScript: Bool = false, drawerName: String? = nil) {
+    init(name: String, icon: String = "emoji:memo", summary: String = "", blocks: [Block], isScript: Bool = false, drawerName: String? = nil) {
         self.name = name
         self.icon = icon
         self.summary = summary

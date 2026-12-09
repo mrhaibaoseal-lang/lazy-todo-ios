@@ -11,12 +11,8 @@ enum LinkTools {
     }
 
     static func sourceName(_ url: URL) -> String {
+        if let slug = AppSource.slug(for: url) { return AppSource.name(forSlug: slug) }
         let host = (url.host ?? "").lowercased()
-        if host.contains("instagram") { return "Instagram" }
-        if host.contains("threads") { return "Threads" }
-        if host.contains("youtube") || host.contains("youtu.be") { return "YouTube" }
-        if host.contains("facebook") || host.contains("fb.com") { return "Facebook" }
-        if host.contains("tiktok") { return "TikTok" }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 }

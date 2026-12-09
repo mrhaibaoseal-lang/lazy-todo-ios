@@ -221,7 +221,7 @@ struct ShareView: View {
             Text("抽屜（已先猜好，可以改）").font(.footnote).foregroundStyle(.secondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    chip("未分類", icon: "tray", color: .gray, selected: model.chosenDrawerID == nil) {
+                    chip("未分類", icon: "sf:tray", color: .gray, selected: model.chosenDrawerID == nil) {
                         model.chosenDrawerID = nil
                     }
                     ForEach(model.drawers) { d in
@@ -237,7 +237,7 @@ struct ShareView: View {
     private func chip(_ title: String, icon: String, color: Color, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: icon).font(.caption)
+                IconView(ref: icon, size: 16)
                 Text(title).font(.footnote.weight(.semibold))
             }
             .foregroundStyle(selected ? Color.black : color)

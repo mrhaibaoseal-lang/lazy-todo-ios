@@ -22,6 +22,7 @@ struct Block: Codable, Identifiable, Equatable {
     var photo: String? = nil      // 圖片區塊的檔名
     var plan: CameraPlan? = nil   // 機位圖
     var frames: [StoryFrame]? = nil   // 分鏡格
+    var icon: String? = nil           // 子頁面圖示
 
     init(_ type: BlockType = .text, text: String = "") {
         self.type = type
@@ -109,34 +110,34 @@ struct NoteTemplate: Identifiable {
     let make: () -> [Block]
 
     static let all: [NoteTemplate] = [
-        NoteTemplate(id: "shoot", name: "拍片企劃", icon: "film", summary: "拍攝日期、器材單、機位、分鏡",
+        NoteTemplate(id: "shoot", name: "拍片企劃", icon: "emoji:clapper", summary: "拍攝日期、器材單、機位、分鏡",
                      drawerNames: ["拍片"]) {
             [Block(.h2, text: "拍攝日期"), Block(.text),
              Block(.h2, text: "器材單"), Block(.todo), Block(.todo), Block(.todo),
              Block(.h2, text: "機位與分鏡"), Block(.text)]
         },
-        NoteTemplate(id: "script", name: "劇本", icon: "text.alignleft", summary: "場景、動作、角色、對白，按 Enter 自動換格式",
+        NoteTemplate(id: "script", name: "劇本", icon: "emoji:memo", summary: "場景、動作、角色、對白，按 Enter 自動換格式",
                      drawerNames: ["拍片"], isScript: true) {
             [Block(.scene)]
         },
-        NoteTemplate(id: "class", name: "課堂筆記", icon: "graduationcap", summary: "科目、日期、重點、考試範圍",
+        NoteTemplate(id: "class", name: "課堂筆記", icon: "emoji:books", summary: "科目、日期、重點、考試範圍",
                      drawerNames: ["期限"]) {
             [Block(.h2, text: "科目"), Block(.text),
              Block(.h2, text: "日期"), Block(.text),
              Block(.h2, text: "重點"), Block(.bullet), Block(.bullet),
              Block(.h2, text: "考試範圍"), Block(.text)]
         },
-        NoteTemplate(id: "idea", name: "點子整理", icon: "lightbulb", summary: "一句話、為什麼、下一步",
+        NoteTemplate(id: "idea", name: "點子整理", icon: "emoji:light_bulb", summary: "一句話、為什麼、下一步",
                      drawerNames: ["靈感", "技巧", "草稿"]) {
             [Block(.h2, text: "一句話"), Block(.text),
              Block(.h2, text: "為什麼"), Block(.text),
              Block(.h2, text: "下一步"), Block(.todo)]
         },
-        NoteTemplate(id: "list", name: "清單", icon: "checklist", summary: "圓形勾選，附進度",
+        NoteTemplate(id: "list", name: "清單", icon: "emoji:shopping_bags", summary: "圓形勾選，附進度",
                      drawerNames: ["要買", "想去想吃"]) {
             [Block(.todo), Block(.todo), Block(.todo)]
         },
-        NoteTemplate(id: "blank", name: "空白", icon: "square.and.pencil", summary: "直接開始寫",
+        NoteTemplate(id: "blank", name: "空白", icon: "emoji:bookmark_tabs", summary: "直接開始寫",
                      drawerNames: []) {
             [Block(.text)]
         },
@@ -153,6 +154,7 @@ struct PlanItem: Codable, Identifiable, Equatable {
     var y: Double
     var rotation: Double = 0  // 度
     var label: String = ""
+    var icon: String? = nil   // 自訂道具的圖示（kind == custom）
 }
 
 struct PlanStroke: Codable, Equatable {

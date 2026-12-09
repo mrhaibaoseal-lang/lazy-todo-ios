@@ -11,10 +11,12 @@ struct BlockRow: View {
     var onMove: (Int) -> Void
     var onChangeType: (BlockType) -> Void
     var onRecognize: () -> Void = {}
+    @State private var showIconPicker = false
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
+            .sheet(isPresented: $showIconPicker) { IconPickerSheet { block.icon = $0 } }
             .contextMenu {
                 Menu("轉成…") {
                     Button("大標題") { onChangeType(.h1) }
@@ -98,7 +100,10 @@ struct BlockRow: View {
             LinkBlockView(block: $block)
         case .subpage:
             HStack(spacing: 10) {
-                Image(systemName: "doc.text").foregroundStyle(Theme.accent)
+                Button { showIconPicker = true } label: {
+                    IconView(ref: block.icon ?? IconRef.emoji("memo"), size: 30)
+                }
+                .buttonStyle(.plain)
                 field("子頁面標題", font: .headline)
                 NavigationLink {
                     SubpageEditor(block: $block)

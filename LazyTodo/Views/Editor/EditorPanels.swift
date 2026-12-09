@@ -111,10 +111,9 @@ struct RefPickerSheet: View {
                 ForEach(filtered) { n in
                     Button { chosen = n } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: n.drawer.displayIcon)
-                                .foregroundStyle(.white)
-                                .frame(width: 32, height: 32)
-                                .background(n.drawer.tint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            IconView(ref: n.drawer.displayIcon, size: 28)
+                                .frame(width: 34, height: 34)
+                                .background(n.drawer.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(n.headline.isEmpty ? "（無標題）" : n.headline).foregroundStyle(.white).lineLimit(1)
                                 Text(n.drawer.displayName).font(.caption).foregroundStyle(Theme.secondary)
@@ -155,6 +154,7 @@ struct TemplatePickerSheet: View {
     @Query(sort: \UserTemplate.createdAt) private var userTemplates: [UserTemplate]
     @State private var selected: String?
     @State private var renaming: UserTemplate?
+    @State private var iconTarget: UserTemplate?
     @State private var renameText = ""
 
     private var allTemplates: [NoteTemplate] {
@@ -227,6 +227,9 @@ struct TemplatePickerSheet: View {
                 }
             }
             .onAppear { if selected == nil { selected = ordered.first?.id } }
+            .sheet(item: $iconTarget) { u in
+                IconPickerSheet { u.icon = $0; try? context.save() }
+            }
             .alert("重新命名範本", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("範本名稱", text: $renameText)
                 Button("取消", role: .cancel) { renaming = nil }
@@ -245,7 +248,7 @@ struct TemplatePickerSheet: View {
         let outline = t.make().filter { $0.type == .h2 || $0.type == .scene }.map { $0.text }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Image(systemName: t.icon).font(.system(size: 30)).foregroundStyle(.white)
+                IconView(ref: t.icon, size: 96)
                 Spacer()
                 if t.isUser {
                     Text("我的").font(.caption.weight(.bold))
@@ -276,6 +279,7 @@ struct TemplatePickerSheet: View {
         .contextMenu {
             if let u = userTemplate(for: t) {
                 Button { renameText = u.name; renaming = u } label: { Label("重新命名", systemImage: "pencil") }
+                Button { iconTarget = u } label: { Label("更換圖示", systemImage: "face.smiling") }
                 Button(role: .destructive) {
                     context.delete(u)
                     try? context.save()

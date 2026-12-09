@@ -139,7 +139,13 @@ struct PlanItemView: View {
     var body: some View {
         let info = PlanKind.info(item.kind)
         VStack(spacing: 2) {
-            if item.kind == "text" {
+            if item.kind == "custom" {
+                IconView(ref: item.icon, size: 40)
+                    .rotationEffect(.degrees(item.rotation))
+                if !item.label.isEmpty {
+                    Text(item.label).font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                }
+            } else if item.kind == "text" {
                 Text(item.label.isEmpty ? "文字" : item.label)
                     .font(.footnote.weight(.bold))
                     .foregroundStyle(info.color)
@@ -173,6 +179,7 @@ struct CameraPlanEditor: View {
     @State private var mode: PlanMode = .move
     @State private var selected: UUID?
     @State private var penKey = "white"
+    @State private var showIconPicker = false
 
     private var selectedIndex: Int? { plan.items.firstIndex { $0.id == selected } }
 
@@ -208,6 +215,14 @@ struct CameraPlanEditor: View {
             }
         }
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showIconPicker) {
+            IconPickerSheet { ref in
+                var item = PlanItem(kind: "custom", x: 0.5, y: 0.5)
+                item.icon = ref
+                plan.items.append(item)
+                selected = item.id
+            }
+        }
     }
 
     private var palette: some View {
@@ -215,6 +230,16 @@ struct CameraPlanEditor: View {
             Text("點一下加進畫面，再用手指拖到位置").font(.caption).foregroundStyle(Theme.secondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
+                    Button { showIconPicker = true } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 48, height: 48)
+                                .background(Theme.card2, in: Circle())
+                            Text("自訂道具").font(.caption2).foregroundStyle(.white)
+                        }
+                    }
                     ForEach(PlanKind.all, id: \.kind) { k in
                         Button { add(k.kind) } label: {
                             VStack(spacing: 4) {

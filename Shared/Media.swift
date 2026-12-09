@@ -112,7 +112,7 @@ extension Note {
         func names(_ bs: [Block]) -> [String] {
             bs.flatMap { b in (b.photo.map { [$0] } ?? []) + names(b.children) }
         }
-        return photoFileNames + names(blocks)
+        return photoFileNames + names(blocks) + (coverPhoto.map { [$0] } ?? [])
     }
 
     /// 刪除這則筆記用到的照片檔（別的筆記還在用的不刪，例如「複製一份」的引用）。
