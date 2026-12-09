@@ -19,6 +19,7 @@ struct ProjectDetailView: View {
     @State private var confirmDelete = false
     @State private var showPDFImporter = false
     @State private var importError: String?
+    @State private var importing = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -61,12 +62,23 @@ struct ProjectDetailView: View {
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
-        .fileImporter(isPresented: $showPDFImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
-            Task {
-                let r = await PDFImport.handle(result, project: project, context: context)
-                importError = r.error
+        .sheet(isPresented: $showPDFImporter) {
+            PDFPicker { urls in
+                showPDFImporter = false
+                guard !urls.isEmpty else { return }
+                importing = true
+                Task {
+                    let r = await PDFImport.handle(urls, project: project, context: context)
+                    importing = false
+                    importError = r.error
+                    if let n = r.note, r.error == nil {
+                        try? await Task.sleep(nanoseconds: 700_000_000)
+                        viewingNote = n
+                    }
+                }
             }
         }
+        .overlay { if importing { ProgressView("匯入 PDF…").padding(20).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
         .alert("PDF 匯入失敗", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
             Button("好") { importError = nil }
         } message: { Text(importError ?? "") }
