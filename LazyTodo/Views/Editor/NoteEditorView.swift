@@ -116,7 +116,7 @@ struct NoteEditorView: View {
             }
             blocks = photos + rest.map { Block(.text, text: $0) }
         }
-        parsedDate = DateParser.parse(note.text)?.date
+        parsedDate = note.isScript ? nil : DateParser.parse(dateSource, requireDay: true)?.date
     }
 
     private func persist() {
@@ -129,7 +129,12 @@ struct NoteEditorView: View {
         }
         note.text = [title, blocks.plainText].filter { !$0.isEmpty }.joined(separator: "\n")
         note.updatedAt = Date()
-        parsedDate = DateParser.parse(note.text)?.date
+        parsedDate = note.isScript ? nil : DateParser.parse(dateSource, requireDay: true)?.date
+    }
+
+    /// 找日期只看標題和前三行（內文深處的日期多半是在描述事情）。
+    private var dateSource: String {
+        ([title] + blocks.plainText.components(separatedBy: "\n").prefix(3)).joined(separator: "\n")
     }
 
     private func scheduleSave() {
@@ -195,7 +200,9 @@ struct NoteEditorView: View {
 
     /// 內容裡出現日期，自動變待辦（只在離開編輯器時建立，避免打到一半抓錯）。
     private func createTodoIfDated() {
-        guard !note.convertedToTodo, let p = DateParser.parse(note.text) else { return }
+        // 劇本不自動變待辦；只看標題和前三行
+        guard !note.convertedToTodo, !note.isScript,
+              let p = DateParser.parse(dateSource, requireDay: true) else { return }
         let todo = TodoItem(title: String((title.isEmpty ? note.headline : title).prefix(40)), dueDate: p.date, hasTime: p.hasTime)
         todo.sourceNoteID = note.id
         context.insert(todo)

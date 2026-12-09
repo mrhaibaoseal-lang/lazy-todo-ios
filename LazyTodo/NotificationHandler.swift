@@ -110,7 +110,8 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
     /// 通知上的按鈕真的改資料：做完了、明天再說、草稿還要／收起來。
     @MainActor
     static func apply(action: String, info: [AnyHashable: Any]) {
-        let ctx = ModelContext(Persistence.shared)
+        // 用畫面同一個資料庫連線，改完畫面馬上看得到（另開連線時，App 開著也不會更新）
+        let ctx = Persistence.shared.mainContext
         let cal = Calendar.current
 
         if let s = info["todoID"] as? String, let id = UUID(uuidString: s),

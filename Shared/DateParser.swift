@@ -24,7 +24,8 @@ enum DateParser {
         }
     }
 
-    static func parse(_ text: String, now: Date = Date()) -> ParsedDate? {
+    /// requireDay：一定要有「哪一天」才算（長文字、截圖辨識用，避免狀態列的「4:26」、劇本裡的「明天」被當成待辦）。
+    static func parse(_ text: String, now: Date = Date(), requireDay: Bool = false) -> ParsedDate? {
         let cal = calendar
         let today = cal.startOfDay(for: now)
         var day: Date?
@@ -64,7 +65,8 @@ enum DateParser {
                 comps.month = mo
                 comps.day = d
                 if var date = cal.date(from: comps) {
-                    if date < today { // 已經過了就當作明年
+                    // 已經過了兩個月以上才當作明年（「12/8 劇本」在 12/10 寫，是這個月的事，不是明年）
+                    if let limit = cal.date(byAdding: .day, value: -60, to: today), date < limit {
                         comps.year = (comps.year ?? 0) + 1
                         date = cal.date(from: comps) ?? date
                     }
@@ -86,6 +88,7 @@ enum DateParser {
             minute = mi
         }
 
+        if day == nil, requireDay { return nil }
         if day == nil, let h = hour { // 只有時間：今天，過了就明天
             let t = cal.date(bySettingHour: h, minute: minute, second: 0, of: today) ?? today
             return ParsedDate(date: t < now ? (cal.date(byAdding: .day, value: 1, to: t) ?? t) : t, hasTime: true)
