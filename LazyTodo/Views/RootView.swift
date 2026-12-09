@@ -16,7 +16,7 @@ struct RootView: View {
             TodosView()
                 .tabItem { Label("待辦", systemImage: "checklist") }
                 .tag(AppRouter.todos)
-            CalendarPlaceholderView()
+            CalendarView()
                 .tabItem { Label("行事曆", systemImage: "calendar") }
                 .tag(AppRouter.calendar)
             NotesView()

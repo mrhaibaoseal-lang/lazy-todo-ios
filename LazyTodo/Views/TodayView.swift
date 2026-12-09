@@ -80,9 +80,15 @@ struct TodayView: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(DateText.mdE(Date()))
+                Button { router.tab = AppRouter.calendar } label: {
+                    HStack(spacing: 4) {
+                        Text(DateText.mdE(Date()))
+                        Image(systemName: "chevron.right").font(.caption2)
+                    }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.secondary)
+                }
+                .buttonStyle(.plain)
                 Text("今天")
                     .font(.system(size: 38, weight: .bold))
                     .foregroundStyle(.white)
