@@ -184,23 +184,35 @@ enum ScheduleDiff {
     }
 
     static func diff(parsed: [ParsedMilestone], existing: [Milestone]) -> [DiffEntry] {
-        var entries: [DiffEntry] = []
         var used = Set<UUID>()
-        for p in parsed {
-            // 先找名稱完全一樣的；找不到再找「名稱互相包含」或「同一種里程碑」（例如「拍攝日」和「暫訂拍攝」）
-            let exact = existing.first(where: { !used.contains($0.id) && norm($0.title) == norm(p.title) })
-            let fuzzy = exact ?? existing.first(where: { e in
-                guard !used.contains(e.id) else { return false }
-                let a = norm(e.title), b = norm(p.title)
-                if !a.isEmpty, !b.isEmpty, a.contains(b) || b.contains(a) { return true }
-                if let ra = ScheduleRules.match(e.title), let rb = ScheduleRules.match(p.title) { return ra.keyword == rb.keyword }
-                return false
-            })
-            if let e = fuzzy {
-                used.insert(e.id)
-                let cal = Calendar.current
+        var match: [Int: Milestone] = [:]
+        // 第一輪：名稱完全一樣的先配對（免得被下面的模糊比對搶走）
+        for (i, p) in parsed.enumerated() {
+            if let e = existing.first(where: { !used.contains($0.id) && norm($0.title) == norm(p.title) }) {
+                used.insert(e.id); match[i] = e
+            }
+        }
+        // 第二輪：名稱互相包含（「拍攝日」和「暫訂拍攝日」）
+        for (i, p) in parsed.enumerated() where match[i] == nil {
+            let b = norm(p.title)
+            if let e = existing.first(where: { e in
+                let a = norm(e.title)
+                return !used.contains(e.id) && !a.isEmpty && !b.isEmpty && (a.contains(b) || b.contains(a))
+            }) { used.insert(e.id); match[i] = e }
+        }
+        // 第三輪：同一種（都是「劇本」），而且兩邊都只剩一個，才當成同一個
+        for (i, p) in parsed.enumerated() where match[i] == nil {
+            guard let rb = ScheduleRules.match(p.title) else { continue }
+            let olds = existing.filter { !used.contains($0.id) && ScheduleRules.match($0.title)?.keyword == rb.keyword }
+            let news = parsed.indices.filter { match[$0] == nil && ScheduleRules.match(parsed[$0].title)?.keyword == rb.keyword }
+            if olds.count == 1, news.count == 1, let e = olds.first { used.insert(e.id); match[i] = e }
+        }
+        var entries: [DiffEntry] = []
+        let cal = Calendar.current
+        for (i, p) in parsed.enumerated() {
+            if let e = match[i] {
                 let same = cal.isDate(e.date, equalTo: p.date, toGranularity: p.hasTime || e.hasTime ? .minute : .day)
-                    && e.tentative == p.tentative
+                    && e.tentative == p.tentative && norm(e.title) == norm(p.title)
                 entries.append(DiffEntry(kind: same ? .same : .changed, parsed: p, existing: e, include: !same))
             } else {
                 entries.append(DiffEntry(kind: .new, parsed: p, existing: nil, include: true))

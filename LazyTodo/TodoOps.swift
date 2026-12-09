@@ -77,11 +77,21 @@ enum TodoOps {
     }
 
     @MainActor
-    static func delete(_ todo: TodoItem, in context: ModelContext) {
-        context.delete(todo)
-        try? context.save()
-        WidgetSync.refresh(context)
-        Task { await ReviewScheduler.reschedule(context) }
+    static func delete(_ todo: TodoItem, in context: ModelContext, after delay: Double = 0.35) {
+        delete([todo], in: context, after: delay)
+    }
+
+    /// 等長按選單／滑動刪除的動畫收起來再真的刪，畫面才不會讀到已刪的待辦（會閃退）。
+    @MainActor
+    static func delete(_ todos: [TodoItem], in context: ModelContext, after delay: Double = 0.35) {
+        let run = {
+            for t in todos where !t.isGone { context.delete(t) }
+            try? context.save()
+            WidgetSync.refresh(context)
+            Task { await ReviewScheduler.reschedule(context) }
+        }
+        // 滑動刪除（delay 0）要馬上刪，列表的刪除動畫才不會跳回來
+        if delay <= 0 { run() } else { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: run) }
     }
 
     // MARK: - 預設清單

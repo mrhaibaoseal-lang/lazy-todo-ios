@@ -156,9 +156,9 @@ enum ReviewScheduler {
         // iOS 最多同時排 64 個，取最近的 50 個
         let chosen = wanted.sorted { $0.value.0 < $1.value.0 }.prefix(50)
         let chosenIDs = Set(chosen.map { $0.key })
-        let pending = await center.pendingNotificationRequests().map { $0.identifier }
         await removeStale(keeping: chosenIDs.union(keep))
-        for (id, item) in chosen where !pending.contains(id) {
+        // 同一個 id 再加一次會覆蓋舊的（日期改了，提醒時間才會跟著改）
+        for (_, item) in chosen {
             try? await center.add(item.1)
         }
     }

@@ -4,6 +4,11 @@ struct NoteCard: View {
     let note: Note
 
     var body: some View {
+        // 剛刪掉的筆記：畫面還沒更新前不要去讀它（讀已刪資料會閃退）
+        if note.isGone { EmptyView() } else { card }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
                 IconView(ref: note.drawer.displayIcon, size: 16)

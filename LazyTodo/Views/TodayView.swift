@@ -370,7 +370,7 @@ struct TodayView: View {
     // MARK: - 專案：當天的里程碑、期限，與進行中的專案
 
     private func dayMilestones(_ day: Date) -> [Milestone] {
-        projects.filter { !$0.finished }.flatMap { $0.milestones }
+        projects.filter { !$0.finished }.flatMap { $0.liveMilestones }
             .filter { !$0.done && cal.isDate($0.date, inSameDayAs: day) }
             .sorted { $0.date < $1.date }
     }
@@ -514,6 +514,10 @@ struct TodoCard: View {
     let onDelete: () -> Void
 
     var body: some View {
+        if todo.isGone { EmptyView() } else { card }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 if let d = todo.dueDate {

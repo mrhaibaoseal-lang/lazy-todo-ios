@@ -66,7 +66,12 @@ struct NotesView: View {
         }
     }
 
+    @ViewBuilder
     private func noteButton<L: View>(_ n: Note, @ViewBuilder label: () -> L) -> some View {
+        if n.isGone { EmptyView() } else { noteButtonBody(n, label: label) }
+    }
+
+    private func noteButtonBody<L: View>(_ n: Note, @ViewBuilder label: () -> L) -> some View {
         Button { open(n) } label: {
             label()
                 .overlay(alignment: .topTrailing) {
@@ -109,7 +114,9 @@ struct NotesView: View {
 
     /// 刪除＝移到「最近刪除」（設定頁可在 30 天內救回）。
     private func deleteNotes(_ ns: [Note]) {
-        NoteTrash.trash(ns, in: context)
+        // 等長按選單收起來再刪，選單的預覽才不會讀到已刪的筆記
+        let ctx = context
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { NoteTrash.trash(ns, in: ctx) }
     }
 
     private var selectedNotes: [Note] { notes.filter { selected.contains($0.id) } }

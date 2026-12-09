@@ -5,7 +5,6 @@ struct RootView: View {
     @StateObject private var router = AppRouter()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.modelContext) private var context
-    @Query private var notes: [Note]
     @State private var openedNote: Note?
 
     var body: some View {
@@ -63,7 +62,7 @@ struct RootView: View {
         case "note":
             if let id = UUID(uuidString: url.lastPathComponent) {
                 router.tab = AppRouter.notes
-                openedNote = notes.first { $0.id == id }
+                openedNote = (try? context.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.id == id })))?.first
             }
         default:
             break

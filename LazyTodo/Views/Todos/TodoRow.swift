@@ -8,6 +8,10 @@ struct TodoRow: View {
     let onToggle: () -> Void
 
     var body: some View {
+        if todo.isGone { EmptyView() } else { row }
+    }
+
+    private var row: some View {
         HStack(alignment: .top, spacing: 12) {
             Button(action: onToggle) {
                 Image(systemName: todo.isDone ? "checkmark.circle.fill" : "circle")

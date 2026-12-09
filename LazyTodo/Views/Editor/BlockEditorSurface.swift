@@ -12,6 +12,8 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     @ViewBuilder var footer: () -> Footer
 
     @FocusState private var focus: UUID?
+    @Environment(\.modelContext) private var context
+    @State private var openProject: Project?
     @State private var showInsert = false
     @State private var showRefPicker = false
     @State private var openRefAfterInsert = false
@@ -48,7 +50,11 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                             )
                             // 把手：點一下出選單（改格式、移動、刪除），按住拖曳排序
                             Menu {
-                                if isScript {
+                                let bt = blocks.first { $0.id == id }?.type ?? .text
+                                let isText = ![.image, .cameraPlan, .storyboard, .divider, .link, .noteRef, .table, .subpage].contains(bt)
+                                if !isText {
+                                    EmptyView()
+                                } else if isScript {
                                     Button("場景") { setType(.scene, for: id, forceSet: true) }
                                     Button("動作") { setType(.action, for: id, forceSet: true) }
                                     Button("角色") { setType(.character, for: id, forceSet: true) }
@@ -65,6 +71,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                                         Button { setType(.toggle, for: id, forceSet: true) } label: { Label("收合段落", systemImage: "chevron.right.square") }
                                     }
                                 }
+                                if isText {
                                 Section("文字樣式") {
                                     Button { style(id) { $0.bold = !($0.bold ?? false) } } label: { Label("粗體", systemImage: "bold") }
                                     Button { style(id) { $0.highlight = !($0.highlight ?? false) } } label: { Label("螢光底", systemImage: "highlighter") }
@@ -74,6 +81,18 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                                         }
                                         Button("預設白色") { style(id) { $0.colorKey = nil } }
                                     } label: { Label("文字顏色", systemImage: "paintpalette") }
+                                }
+                                }
+                                if let b = blocks.first(where: { $0.id == id }), [.todo, .bullet, .text].contains(b.type), !b.text.isEmpty {
+                                    if let pid = b.projectID {
+                                        Button {
+                                            openProject = (try? context.fetch(FetchDescriptor<Project>(predicate: #Predicate { $0.id == pid })))?.first
+                                        } label: { Label("打開專案", systemImage: "folder") }
+                                    } else {
+                                        Button {
+                                            if let i = index(id) { openProject = ProjectOps.convert(block: &blocks[i], context: context) }
+                                        } label: { Label("轉成專案", systemImage: "folder.badge.plus") }
+                                    }
                                 }
                                 Button { duplicate(id) } label: { Label("複製一份", systemImage: "plus.square.on.square") }
                                 Button { move(id, by: -1) } label: { Label("上移", systemImage: "arrow.up") }
@@ -129,6 +148,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
             .presentationDetents([.medium])
             .presentationBackground(.ultraThinMaterial)
         }
+        .sheet(item: $openProject) { p in NavigationStack { ProjectDetailView(project: p) }.preferredColorScheme(.dark) }
         .sheet(isPresented: $showRefPicker) {
             RefPickerSheet(excluding: currentNoteID) { note, mode in
                 applyRef(note, mode: mode)
@@ -276,7 +296,10 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     private func recordUndo(_ old: [Block]) {
         guard !restoring else { restoring = false; return }
         // 剛打開時從空白載入內容，不算一步（不然按復原會把整則清空）
+        // （畫面先放一個空白區塊、筆記內容晚一點才載入，也一樣不算）
         guard !old.isEmpty else { return }
+        if old.count == 1, old[0].text.isEmpty, old[0].plan == nil, old[0].frames == nil, old[0].photo == nil,
+           old[0].rows.isEmpty, undoStack.isEmpty { return }
         let now = Date()
         // 連續打字 1.5 秒內算同一步
         if now.timeIntervalSince(lastSnapshot) > 1.5 || old.count != blocks.count {

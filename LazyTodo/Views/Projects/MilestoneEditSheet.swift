@@ -72,6 +72,7 @@ struct MilestoneEditSheet: View {
                     dismiss()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                         guard let m, !m.isGone else { return }
+                        CalendarSync.removeEvents(m.eventID.map { [$0] } ?? [])
                         ctx.delete(m)
                         try? ctx.save()
                         Task { await ReviewScheduler.reschedule(ctx) }

@@ -60,6 +60,7 @@ struct TodoDetailSheet: View {
     private func persist() {
         guard !deleting, !todo.isGone else { return }
         todo.title = todo.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if todo.title.isEmpty { todo.title = "（未命名）" }
         try? context.save()
         WidgetSync.refresh(context)
         Task { await ReviewScheduler.reschedule(context) }

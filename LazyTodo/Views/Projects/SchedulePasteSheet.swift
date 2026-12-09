@@ -95,7 +95,7 @@ struct SchedulePasteSheet: View {
     private func parse() {
         let items = ScheduleParser.parse(text)
         if isRepaste {
-            entries = ScheduleDiff.diff(parsed: items, existing: project.milestones)
+            entries = ScheduleDiff.diff(parsed: items, existing: project.liveMilestones)
         } else {
             entries = items.map { DiffEntry(kind: .new, parsed: $0, existing: nil, include: true) }
         }
@@ -153,7 +153,7 @@ struct SchedulePasteSheet: View {
                     if tentative { tag("暫訂", .yellow) }
                     if hasTime { tag(DateText.time(date), .secondary) }
                     if kind == .changed, let old {
-                        tag("原本 \(DateText.md(old.date))", .orange)
+                        tag(old.title == title ? "原本 \(DateText.md(old.date))" : "原本「\(old.title)」\(DateText.md(old.date))", .orange)
                     }
                     if kind == .removed { tag("移除", .red) }
                     if kind != .removed, let p, p.templateID != nil, kind == .new {
@@ -245,12 +245,16 @@ struct SchedulePasteSheet: View {
                 created.append(m)
             case .changed:
                 guard let p = e.parsed, let m = e.existing else { continue }
+                m.title = p.title
                 m.date = p.date
                 m.hasTime = p.hasTime
                 m.tentative = p.tentative
                 ProjectOps.milestoneMoved(m, context: context)
             case .removed:
-                if let m = e.existing { context.delete(m) }
+                if let m = e.existing {
+                    CalendarSync.removeEvents(m.eventID.map { [$0] } ?? [])
+                    context.delete(m)
+                }
             case .same:
                 break
             }

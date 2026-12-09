@@ -138,8 +138,14 @@ extension Capture {
         note.drawer = drawer ?? DrawerGuesser.guess(text: text, url: nil, drawers: drawers)
 
         var outcome = CaptureOutcome(note: note, todo: nil)
-        // 截圖的狀態列時間（例如 4:26）不算；一定要有日期
-        if let parsed = DateParser.parse(text, requireDay: true) {
+        // 截圖的狀態列時間（例如 4:26）不算；一定要有日期。
+        // LINE 等聊天截圖單獨一行的「今天」「昨天」是畫面標籤，不算；已經過去的日期（聊天的日期分隔線）也不建待辦。
+        let labels: Set<String> = ["今天", "昨天", "今日", "Today", "Yesterday"]
+        let dateText = text.components(separatedBy: .newlines)
+            .filter { !labels.contains($0.trimmingCharacters(in: .whitespaces)) }
+            .joined(separator: "\n")
+        if let parsed = DateParser.parse(dateText, requireDay: true),
+           parsed.date >= Calendar.current.startOfDay(for: Date()) {
             let first = text.components(separatedBy: .newlines).first ?? "照片"
             let todo = TodoItem(title: String(first.prefix(40)), dueDate: parsed.date, hasTime: parsed.hasTime)
             todo.sourceNoteID = note.id

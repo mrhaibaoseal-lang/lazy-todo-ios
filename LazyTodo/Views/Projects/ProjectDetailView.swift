@@ -105,6 +105,7 @@ struct ProjectDetailView: View {
                 dismiss()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                     guard !p.isGone else { return }
+                    CalendarSync.removeEvents(p.milestones.compactMap(\.eventID))
                     ctx.delete(p)
                     try? ctx.save()
                     Task { await ReviewScheduler.reschedule(ctx) }
@@ -161,7 +162,7 @@ struct ProjectDetailView: View {
     }
 
     private var miniCards: some View {
-        let total = project.milestones.count
+        let total = project.liveMilestones.count
         return HStack(spacing: 10) {
             mini(project.startLabel, project.startDate.map { DateText.md($0) } ?? "—")
             VStack(alignment: .leading, spacing: 6) {
@@ -229,7 +230,7 @@ struct ProjectDetailView: View {
 
     private func milestoneRow(_ m: Milestone, isNext: Bool) -> some View {
         let isToday = Calendar.current.isDateInToday(m.date) && !m.done
-        let linked = m.noteID.flatMap { id in project.notes.first { $0.id == id } }
+        let linked = m.noteID.flatMap { id in project.notes.first { !$0.isGone && $0.id == id } }
         return HStack(alignment: .top, spacing: 12) {
             Button {
                 m.done.toggle()
@@ -290,7 +291,7 @@ struct ProjectDetailView: View {
             Text(DateText.mdE(m.date) + (m.hasTime ? " " + DateText.time(m.date) : ""))
                 .font(.caption).foregroundStyle(Theme.secondary)
             if let sub {
-                Label("專案 \(sub.doneCount)/\(sub.milestones.count)・點開", systemImage: "folder.fill")
+                Label("專案 \(sub.doneCount)/\(sub.liveMilestones.count)・點開", systemImage: "folder.fill")
                     .font(.caption.weight(.semibold)).foregroundStyle(Color.purple)
             }
         }
@@ -306,9 +307,14 @@ struct ProjectDetailView: View {
                         _ = ProjectOps.convert(m, context: context)
                     } label: { Label("轉成專案", systemImage: "folder.badge.plus") }
                     Button(role: .destructive) {
-                        context.delete(m)
-                        try? context.save()
-                        Task { await ReviewScheduler.reschedule(context) }
+                        let ctx = context
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            guard !m.isGone else { return }
+                            CalendarSync.removeEvents(m.eventID.map { [$0] } ?? [])
+                            ctx.delete(m)
+                            try? ctx.save()
+                            Task { await ReviewScheduler.reschedule(ctx) }
+                        }
                     } label: { Label("刪除", systemImage: "trash") }
                 }
         }
@@ -335,12 +341,16 @@ struct ProjectDetailView: View {
                 }
             }
         }
-        if let m = project.milestones.first(where: { $0.noteID == n.id }) {
+        if let m = project.liveMilestones.first(where: { $0.noteID == n.id }) {
             Button("取消連到「\(m.title)」") { m.noteID = nil; try? context.save() }
         }
-        Button(role: .destructive) { n.project = nil; try? context.save() } label: {
+        Button { n.project = nil; try? context.save() } label: {
             Label("移出專案", systemImage: "folder.badge.minus")
         }
+        Button(role: .destructive) {
+            let ctx = context
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { NoteTrash.trash([n], in: ctx) }
+        } label: { Label("刪除筆記", systemImage: "trash") }
     }
 
     private func start(_ m: Milestone) {
@@ -353,7 +363,7 @@ struct ProjectDetailView: View {
     private var noteSections: some View {
         let kind = project.kind
         let titles = ProjectOps.sectionTitles(kind)
-        let notes = project.notes.filter { !$0.archived }.sorted { $0.updatedAt > $1.updatedAt }
+        let notes = project.notes.filter { !$0.isGone && !$0.archived }.sorted { $0.updatedAt > $1.updatedAt }
         return VStack(alignment: .leading, spacing: 16) {
             ForEach(Array(titles.enumerated()), id: \.offset) { idx, title in
                 let all = notes.filter { ProjectOps.section(for: $0, kind: kind) == idx }

@@ -253,13 +253,16 @@ enum ProjectKind: String, CaseIterable, Identifiable {
 extension Project {
     var kind: ProjectKind { ProjectKind(rawValue: kindRaw) ?? .blank }
 
-    var sortedMilestones: [Milestone] { milestones.sorted { $0.date < $1.date } }
-    var doneCount: Int { milestones.filter { $0.done }.count }
+    /// 剛刪掉、還沒從關聯拿掉的里程碑不算（讀到已刪資料會閃退）。
+    var liveMilestones: [Milestone] { milestones.filter { !$0.isDeleted && $0.modelContext != nil } }
+    var sortedMilestones: [Milestone] { liveMilestones.sorted { $0.date < $1.date } }
+    var doneCount: Int { liveMilestones.filter { $0.done }.count }
 
     var nextMilestone: Milestone? { sortedMilestones.first { !$0.done } }
 
     var progress: Double {
-        milestones.isEmpty ? 0 : Double(doneCount) / Double(milestones.count)
+        let all = liveMilestones
+        return all.isEmpty ? 0 : Double(doneCount) / Double(all.count)
     }
 
     /// 距離期限還有幾天（今天算 0，過了是負數）。

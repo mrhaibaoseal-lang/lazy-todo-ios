@@ -7,6 +7,7 @@ struct NoteEditorView: View {
     @Bindable var note: Note
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
     @Query private var allProjects: [Project]
     @Query(sort: \UserTemplate.createdAt) private var userTemplates: [UserTemplate]
@@ -60,7 +61,19 @@ struct NoteEditorView: View {
         }
         // 打字時只改畫面；停 0.5 秒才寫進資料庫（並存備份草稿），不會每個字都重畫整個 App
         .onChange(of: blocks) { _, _ in scheduleSave() }
-        .onChange(of: title) { _, _ in scheduleSave() }
+        .onChange(of: title) { _, t in
+            // 標題只能一行：按換行會讓第二行在下次打開時不見
+            if t.contains("\n") { title = t.replacingOccurrences(of: "\n", with: " "); return }
+            scheduleSave()
+        }
+        // 切到別的 App、鎖螢幕：馬上存（不等 0.5 秒），被系統關掉也不會掉字
+        .onChange(of: scenePhase) { _, phase in
+            guard phase != .active, loaded, !deleted, !note.isGone else { return }
+            saveTask?.cancel()
+            DraftBackup.save(note.id, title: title, blocks: blocks)
+            persist()
+            try? context.save()
+        }
         .onDisappear { finish() }
         .sheet(item: $shareURL) { ActivityView(items: [$0]) }
         .alert("存成範本", isPresented: $savingTemplate) {
