@@ -1,5 +1,7 @@
 import SwiftUI
 import SwiftData
+import PhotosUI
+import UIKit
 
 /// 首頁 D：大標題＋輸入框、彩色週條、當天的事（左右滑卡片）、今天翻到一則、抽屜（像專輯封面）。
 struct TodayView: View {
@@ -13,6 +15,11 @@ struct TodayView: View {
     @State private var toast: Toast?
     @State private var detailNote: Note?
     @FocusState private var inputFocused: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var clipboardPending = false
+
+    private static let clipKey = "lazytodo.lastClipCount"
 
     struct Toast: Identifiable {
         let id = UUID()
@@ -32,6 +39,7 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     header
                     inputBar
+                    if clipboardPending { clipboardBanner }
                     if let toast { toastView(toast) }
                     weekStrip
                     todoSection
@@ -47,6 +55,14 @@ struct TodayView: View {
         }
         .sheet(item: $detailNote) { note in
             NoteDetailSheet(note: note)
+        }
+        .onAppear(perform: checkClipboard)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { checkClipboard() }
+        }
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
+            Task { await importPhotos(items) }
         }
     }
 
@@ -70,6 +86,12 @@ struct TodayView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            PhotosPicker(selection: $photoItems, maxSelectionCount: 4, matching: .images) {
+                Image(systemName: "photo")
+                    .font(.system(size: 22))
+                    .foregroundStyle(Theme.secondary)
+                    .frame(width: 32, height: 34)
+            }
             TextField("丟進來：想法、網址、「週五交報告」", text: $input, axis: .vertical)
                 .lineLimit(1...5)
                 .focused($inputFocused)
@@ -87,11 +109,22 @@ struct TodayView: View {
     }
 
     private func submit() {
-        let outcome = Capture.save(text: input, in: context)
+        let text = input
         input = ""
         inputFocused = false
-        WidgetSync.refresh(context)
+        saveText(text)
+    }
 
+    private func saveText(_ raw: String) {
+        let outcome = Capture.save(text: raw, in: context)
+        WidgetSync.refresh(context)
+        showToast(for: outcome)
+        if let note = outcome.note, note.kindRaw == "url" {
+            Task { await Capture.enrich(note, in: context) }
+        }
+    }
+
+    private func showToast(for outcome: CaptureOutcome) {
         var text = ""
         if let todo = outcome.todo, let due = todo.dueDate {
             text = "已加入待辦・\(DateText.relative(due))"
@@ -106,6 +139,50 @@ struct TodayView: View {
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             if toast?.id == t.id { toast = nil }
         }
+    }
+
+    private func importPhotos(_ items: [PhotosPickerItem]) async {
+        var datas: [Data] = []
+        for item in items {
+            if let d = try? await item.loadTransferable(type: Data.self) { datas.append(d) }
+        }
+        photoItems = []
+        guard !datas.isEmpty else { return }
+        toast = Toast(text: "辨識截圖文字中…", note: nil)
+        let outcome = await Capture.savePhotos(datas, in: context)
+        WidgetSync.refresh(context)
+        showToast(for: outcome)
+    }
+
+    // MARK: - 剪貼簿：開 App 時問要不要存剛剛複製的
+
+    private func checkClipboard() {
+        let pb = UIPasteboard.general
+        let last = UserDefaults.standard.integer(forKey: Self.clipKey)
+        if pb.changeCount != last && (pb.hasStrings || pb.hasURLs) { clipboardPending = true }
+    }
+
+    private func dismissClipboard(save: Bool) {
+        let pb = UIPasteboard.general
+        UserDefaults.standard.set(pb.changeCount, forKey: Self.clipKey)
+        clipboardPending = false
+        guard save else { return }
+        let text = pb.string ?? pb.url?.absoluteString ?? ""
+        if !text.isEmpty { saveText(text) }
+    }
+
+    private var clipboardBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "doc.on.clipboard").foregroundStyle(.orange)
+            Text("要存剛剛複製的內容嗎？").font(.footnote).foregroundStyle(.white)
+            Spacer(minLength: 0)
+            Button("略過") { dismissClipboard(save: false) }
+                .font(.footnote).foregroundStyle(Theme.secondary)
+            Button("存起來") { dismissClipboard(save: true) }
+                .font(.footnote.weight(.bold)).foregroundStyle(.orange)
+        }
+        .padding(12)
+        .background(Theme.card2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func toastView(_ t: Toast) -> some View {

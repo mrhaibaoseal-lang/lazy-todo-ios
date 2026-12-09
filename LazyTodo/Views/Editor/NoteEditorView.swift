@@ -34,6 +34,7 @@ struct NoteEditorView: View {
         .confirmationDialog("確定刪除這則筆記？", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("刪除", role: .destructive) {
                 deleted = true
+                note.removeUnusedPhotos(in: context)
                 context.delete(note)
                 try? context.save()
                 dismiss()
@@ -52,13 +53,26 @@ struct NoteEditorView: View {
             blocks = note.blocks
         } else {
             let rest = lines.dropFirst().map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            blocks = rest.map { Block(.text, text: $0) }
+            var photos: [Block] = []
+            if note.kindRaw != "url" {
+                photos = note.photoFileNames.map { name in
+                    var b = Block(.image)
+                    b.photo = name
+                    return b
+                }
+            }
+            blocks = photos + rest.map { Block(.text, text: $0) }
         }
     }
 
     private func persist() {
         guard loaded, !deleted else { return }
         note.blocks = blocks
+        if note.kindRaw != "url" {
+            let names = blocks.filter { $0.type == .image }.compactMap { $0.photo }
+            note.photoFileNames = names
+            note.kindRaw = names.isEmpty ? "text" : "photo"
+        }
         note.text = [title, blocks.plainText].filter { !$0.isEmpty }.joined(separator: "\n")
         note.updatedAt = Date()
     }
@@ -67,7 +81,7 @@ struct NoteEditorView: View {
         guard !deleted else { return }
         persist()
         let empty = note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if empty {
+        if empty && note.allPhotoNames.isEmpty {
             context.delete(note)
         } else {
             createTodoIfDated()

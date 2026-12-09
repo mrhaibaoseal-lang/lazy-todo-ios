@@ -34,6 +34,8 @@ targets:
       # App 依賴小工具，並把 LazyTodoWidget.appex 內嵌到 LazyTodo.app/PlugIns
       - target: LazyTodoWidget
         embed: true
+      - target: LazyTodoShare
+        embed: true
     scheme: {}
 
   LazyTodoWidget:
@@ -50,4 +52,20 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Config/LazyTodoWidget.entitlements
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+
+  LazyTodoShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LazyTodoShare
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_NAME: LazyTodoShare
+        PRODUCT_BUNDLE_IDENTIFIER: com.mrhai.lazytodo.share
+        INFOPLIST_FILE: Config/LazyTodoShare-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/LazyTodoShare.entitlements
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: NO
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"

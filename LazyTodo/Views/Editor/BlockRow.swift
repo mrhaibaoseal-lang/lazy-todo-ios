@@ -10,6 +10,7 @@ struct BlockRow: View {
     var onDelete: () -> Void
     var onMove: (Int) -> Void
     var onChangeType: (BlockType) -> Void
+    var onRecognize: () -> Void = {}
 
     var body: some View {
         content
@@ -22,6 +23,9 @@ struct BlockRow: View {
                     Button("項目清單") { onChangeType(.bullet) }
                     Button("勾選清單") { onChangeType(.todo) }
                     Button("提示框") { onChangeType(.callout) }
+                }
+                if block.type == .image {
+                    Button(action: onRecognize) { Label("辨識圖片裡的文字", systemImage: "text.viewfinder") }
                 }
                 Button { onMove(-1) } label: { Label("上移", systemImage: "arrow.up") }
                 Button { onMove(1) } label: { Label("下移", systemImage: "arrow.down") }
@@ -107,6 +111,13 @@ struct BlockRow: View {
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         case .noteRef:
             RefBlockView(block: block)
+        case .image:
+            if let n = block.photo {
+                PhotoView(name: n, thumb: false)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            } else {
+                Label("圖片檔不見了", systemImage: "photo").foregroundStyle(Theme.secondary)
+            }
         case .divider:
             Divider().overlay(Color.white.opacity(0.2)).padding(.vertical, 8)
         case .scene:
@@ -294,6 +305,8 @@ struct ReadOnlyBlocks: View {
             Text("• " + b.text).font(.subheadline).foregroundStyle(.white)
         case .divider:
             Divider()
+        case .image:
+            if let n = b.photo { PhotoView(name: n).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)) }
         case .table:
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(b.rows.enumerated()), id: \.offset) { _, row in

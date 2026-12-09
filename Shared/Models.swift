@@ -82,6 +82,7 @@ extension Note {
     var headline: String {
         if let t = linkTitle, !t.isEmpty { return t }
         let first = lines.first ?? ""
+        if first.isEmpty && !photoFileNames.isEmpty { return "照片" }
         if kindRaw == "url", first == urlString, let s = sourceName { return s }
         return first
     }

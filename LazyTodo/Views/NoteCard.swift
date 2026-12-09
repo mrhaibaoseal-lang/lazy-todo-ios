@@ -15,6 +15,11 @@ struct NoteCard: View {
             }
             .foregroundStyle(note.drawer.tint)
 
+            if let first = note.photoFileNames.first {
+                PhotoView(name: first)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+
             if note.kindRaw == "url" {
                 HStack(spacing: 4) {
                     Image(systemName: "link").font(.caption2)
@@ -80,5 +85,33 @@ struct DrawerTile: View {
                 .foregroundStyle(Theme.secondary)
         }
         .frame(width: size, alignment: .leading)
+    }
+}
+
+/// 讀 App Group 裡的照片（縮圖或原圖），有快取。
+struct PhotoView: View {
+    let name: String
+    var thumb = true
+
+    private static let cache = NSCache<NSString, UIImage>()
+
+    private var image: UIImage? {
+        let key = ((thumb ? "t_" : "f_") + name) as NSString
+        if let c = Self.cache.object(forKey: key) { return c }
+        guard let img = PhotoStore.load(name, thumb: thumb) else { return nil }
+        Self.cache.setObject(img, forKey: key)
+        return img
+    }
+
+    var body: some View {
+        if let img = image {
+            Image(uiImage: img)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity)
+        } else {
+            Rectangle().fill(Theme.card2).frame(height: 80)
+                .overlay(Image(systemName: "photo").foregroundStyle(Theme.tertiary))
+        }
     }
 }
