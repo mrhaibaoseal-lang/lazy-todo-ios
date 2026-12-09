@@ -40,6 +40,10 @@ final class Note {
     var convertedToTodo: Bool = false
     var visited: Bool = false          // 「去過了／已處理」
     var drawer: Drawer? = nil
+    var blocksData: Data? = nil        // 區塊式內容（JSON）
+    var iconName: String? = nil
+    var coverColorKey: String? = nil
+    var isScript: Bool = false         // 劇本模式
 
     init(text: String) {
         self.text = text

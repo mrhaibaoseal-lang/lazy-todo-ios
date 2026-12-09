@@ -8,8 +8,10 @@ struct NoteDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
+    @Query private var allNotes: [Note]
 
     @State private var confirmDelete = false
+    @State private var editing = false
 
     private var isPlace: Bool { note.drawer?.name.contains("想去") ?? false }
 
@@ -19,10 +21,17 @@ struct NoteDetailSheet: View {
                 VStack(alignment: .leading, spacing: 18) {
                     drawerMenu
 
-                    TextField("寫點什麼…", text: $note.text, axis: .vertical)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .onChange(of: note.text) { _, _ in note.updatedAt = Date() }
+                    if note.hasBlocks {
+                        Text(note.headline.isEmpty ? "（無標題）" : note.headline)
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.white)
+                        ReadOnlyBlocks(blocks: note.blocks)
+                    } else {
+                        TextField("寫點什麼…", text: $note.text, axis: .vertical)
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .onChange(of: note.text) { _, _ in note.updatedAt = Date() }
+                    }
 
                     actionRow
 
@@ -54,6 +63,8 @@ struct NoteDetailSheet: View {
                         }
                     }
 
+                    referencedBy
+
                     Button(role: .destructive) { confirmDelete = true } label: {
                         Label("刪除這則筆記", systemImage: "trash").font(.footnote)
                     }
@@ -63,10 +74,14 @@ struct NoteDetailSheet: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { editing = true } label: { Label("編輯", systemImage: "square.and.pencil") }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { try? context.save(); dismiss() }
                 }
             }
+            .fullScreenCover(isPresented: $editing) { NoteEditorView(note: note) }
             .navigationBarTitleDisplayMode(.inline)
             .confirmationDialog("確定刪除這則筆記？", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("刪除", role: .destructive) {
@@ -79,6 +94,20 @@ struct NoteDetailSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private var referencedBy: some View {
+        let refs = ReferenceIndex.referencing(note, in: allNotes)
+        if !refs.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("被這些筆記引用").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
+                ForEach(refs) { r in
+                    Label(r.headline.isEmpty ? "（無標題）" : r.headline, systemImage: "arrow.turn.up.left")
+                        .font(.subheadline).foregroundStyle(.white)
+                }
+            }
+        }
     }
 
     private var drawerMenu: some View {
@@ -173,86 +202,5 @@ struct NoteDetailSheet: View {
         note.convertedToTodo = true
         try? context.save()
         WidgetSync.refresh(context)
-    }
-}
-
-/// 新增筆記：先猜抽屜，使用者可以改。
-struct NewNoteSheet: View {
-    @Environment(\.modelContext) private var context
-    @Environment(\.dismiss) private var dismiss
-    @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
-
-    @State private var text = ""
-    @State private var chosen: Drawer?
-    @State private var manuallyChosen = false
-    @FocusState private var focused: Bool
-
-    private var guessed: Drawer? {
-        manuallyChosen ? chosen : DrawerGuesser.guess(text: text, url: LinkTools.firstURL(in: text), drawers: drawers)
-    }
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 14) {
-                TextEditor(text: $text)
-                    .focused($focused)
-                    .scrollContentBackground(.hidden)
-                    .padding(10)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .frame(minHeight: 160)
-
-                Menu {
-                    ForEach(drawers) { d in
-                        Button {
-                            chosen = d
-                            manuallyChosen = true
-                        } label: { Label(d.name, systemImage: d.icon) }
-                    }
-                    Button {
-                        chosen = nil
-                        manuallyChosen = true
-                    } label: { Label("未分類", systemImage: "tray") }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: guessed.displayIcon)
-                        Text(manuallyChosen ? guessed.displayName : "猜：\(guessed.displayName)")
-                        Image(systemName: "chevron.up.chevron.down").font(.caption2)
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(guessed.tint)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(guessed.tint.opacity(0.18), in: Capsule())
-                }
-
-                Text("文字裡有日期（例如「週五」「12/25」）會自動排進待辦。")
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondary)
-                Spacer()
-            }
-            .padding(18)
-            .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("新增筆記")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("儲存") { save() }
-                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .onAppear { focused = true }
-        }
-        .preferredColorScheme(.dark)
-    }
-
-    private func save() {
-        let outcome = Capture.save(text: text, in: context)
-        if manuallyChosen, let note = outcome.note {
-            note.drawer = chosen
-            try? context.save()
-        }
-        WidgetSync.refresh(context)
-        dismiss()
     }
 }

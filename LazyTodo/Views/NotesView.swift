@@ -17,6 +17,7 @@ struct NotesView: View {
     @State private var search = ""
     @State private var detailNote: Note?
     @State private var showNew = false
+    @State private var editingNote: Note?
     @State private var showDrawers = false
 
     private var filtered: [Note] {
@@ -62,7 +63,13 @@ struct NotesView: View {
             }
         }
         .sheet(item: $detailNote) { NoteDetailSheet(note: $0) }
-        .sheet(isPresented: $showNew) { NewNoteSheet() }
+        .sheet(isPresented: $showNew) {
+            TemplatePickerSheet(drawer: drawers.first { $0.id == filterDrawerID }) { note in
+                // 等範本選擇的面板收起來，再開編輯器
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { editingNote = note }
+            }
+        }
+        .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
         .sheet(isPresented: $showDrawers) {
             NavigationStack { DrawerManagerView() }
         }

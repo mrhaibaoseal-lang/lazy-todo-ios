@@ -4,6 +4,7 @@ enum Theme {
     static let bg = Color(red: 0.03, green: 0.03, blue: 0.04)
     static let card = Color(red: 0.11, green: 0.11, blue: 0.12)
     static let card2 = Color(red: 0.17, green: 0.17, blue: 0.18)
+    static let accent = Color(red: 0.388, green: 0.4, blue: 0.945)   // #6366F1
     static let secondary = Color.white.opacity(0.6)
     static let tertiary = Color.white.opacity(0.38)
 
@@ -91,4 +92,20 @@ struct CardBackground: ViewModifier {
 
 extension View {
     func cardStyle(tint: Color = .clear) -> some View { modifier(CardBackground(tint: tint)) }
+}
+
+extension View {
+    /// 玻璃質感（半透明＋模糊＋細邊框）。
+    func glass<S: Shape>(_ shape: S) -> some View {
+        self
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 0.5))
+    }
+}
+
+extension Note {
+    var coverTint: Color {
+        if let k = coverColorKey { return DrawerColor.color(for: k) }
+        return drawer.tint
+    }
 }
