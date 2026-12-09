@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>貼回來確認</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#ff9f0a}a:hover{color:#ffb340}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#0b0b0c;color:#fff;font-family:-apple-system,'PingFang TC','Noto Sans TC',system-ui,sans-serif;position:relative;overflow:hidden">
+  <div style="position:absolute;left:0;right:0;top:64px;bottom:0;border-radius:28px 28px 0 0;background:#1c1c1e;padding:10px 18px 0;box-sizing:border-box;display:flex;flex-direction:column;gap:12px">
+    <span style="align-self:center;width:38px;height:5px;border-radius:3px;background:rgba(255,255,255,.25)"></span>
+    <div style="display:flex;flex-direction:column;gap:4px">
+      <span style="font-size:13px;color:#a1a1a6">剛剛複製了 AI 的整理</span>
+      <h1 style="margin:0;font-size:22px;font-weight:800">貼回《12/9 第 13 堂》？</h1>
+    </div>
+
+    <div style="padding:12px 14px;border-radius:16px;background:#2c2c2e;display:flex;gap:16px">
+      <span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:22px;font-weight:800">6</span><span style="font-size:12px;color:#a1a1a6">個段落</span></span>
+      <span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:22px;font-weight:800">14</span><span style="font-size:12px;color:#a1a1a6">個重點</span></span>
+      <span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:22px;font-weight:800">9</span><span style="font-size:12px;color:#a1a1a6">個時間連結</span></span>
+      <span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:22px;font-weight:800;color:#ff9f0a">3</span><span style="font-size:12px;color:#a1a1a6">個日期</span></span>
+    </div>
+
+    <span style="font-size:17px;font-weight:700;margin-top:4px">這些會變成待辦</span>
+    <div style="border-radius:16px;background:#2c2c2e;display:flex;flex-direction:column">
+      <label style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.08)">
+        <span style="flex:1;display:flex;flex-direction:column;gap:3px"><span style="font-size:15px;font-weight:600">期中考（第 1–6 週）</span><span style="font-size:13px;color:#ff9f0a">12/23 週二・前 7 天、1 天提醒</span></span>
+        <input type="checkbox" checked aria-label="建立期中考待辦" style="width:22px;height:22px;accent-color:#30d158">
+      </label>
+      <label style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.08)">
+        <span style="flex:1;display:flex;flex-direction:column;gap:3px"><span style="font-size:15px;font-weight:600">複習：期中範圍</span><span style="font-size:13px;color:#a1a1a6">12/20 週六・考前 3 天自動加</span></span>
+        <input type="checkbox" checked aria-label="建立複習待辦" style="width:22px;height:22px;accent-color:#30d158">
+      </label>
+      <label style="display:flex;align-items:center;gap:12px;padding:12px 14px">
+        <span style="flex:1;display:flex;flex-direction:column;gap:3px"><span style="font-size:15px;font-weight:600">交分鏡練習</span><span style="font-size:13px;color:#a1a1a6">12/16 週二 23:59</span></span>
+        <input type="checkbox" checked aria-label="建立分鏡練習待辦" style="width:22px;height:22px;accent-color:#30d158">
+      </label>
+    </div>
+    <span style="font-size:13px;line-height:1.45;color:#a1a1a6">考試也會加到「導演分析課」課程專案的日期表；清單在「學校」。</span>
+
+    <span style="font-size:17px;font-weight:700;margin-top:4px">放在哪</span>
+    <div style="display:flex;gap:8px">
+      <button style="flex:1;height:40px;border-radius:12px;border:1.5px solid #ff9f0a;background:rgba(255,159,10,.12);color:#fff;font-size:14px;font-weight:600">放在最上面</button>
+      <button style="flex:1;height:40px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:transparent;color:#a1a1a6;font-size:14px;font-weight:600">另開一則筆記</button>
+    </div>
+    <span style="font-size:13px;color:#a1a1a6">原本的錄音、簡報時間軸收到下面，不會刪。</span>
+
+    <div style="position:absolute;left:18px;right:18px;bottom:34px;display:flex;gap:10px">
+      <a href="AI.dc.html" style="flex:0 0 100px;height:52px;border-radius:26px;background:rgba(255,255,255,.1);color:#fff;font-size:16px;font-weight:600;text-decoration:none;display:flex;align-items:center;justify-content:center">取消</a>
+      <a href="Done.dc.html" style="flex:1;height:52px;border-radius:26px;background:#ff9f0a;color:#000;font-size:16px;font-weight:700;text-decoration:none;display:flex;align-items:center;justify-content:center">貼上＋建 3 件待辦</a>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
