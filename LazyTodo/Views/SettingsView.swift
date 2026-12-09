@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import UserNotifications
 import UIKit
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -14,6 +15,11 @@ struct SettingsView: View {
     @State private var lastAction = ""
     @State private var reminderMessage = ""
     @State private var currentAppIcon: String? = UIApplication.shared.alternateIconName
+    @Environment(\.modelContext) private var context
+    @State private var backupURL: URL?
+    @State private var exporting = false
+    @State private var importingBackup = false
+    @State private var backupMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -29,9 +35,43 @@ struct SettingsView: View {
                     } label: {
                         IconLabel(title: "已收起的筆記（\(archivedNotes.count)）", ref: IconRef.emoji("clipboard"))
                     }
+                    NavigationLink {
+                        TrashView()
+                    } label: {
+                        Label("最近刪除（30 天內可救回）", systemImage: "trash")
+                    }
                     LabeledContent("筆記", value: "\(notes.count) 則")
                     LabeledContent("待辦", value: "\(todos.count) 筆")
                     LabeledContent("照片用量", value: ByteCountFormatter.string(fromByteCount: Int64(PhotoStore.totalBytes()), countStyle: .file))
+                }
+
+                Section {
+                    Button {
+                        exporting = true
+                        // 讓「匯出中」先畫出來再做
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                            backupURL = Backup.export(context)
+                            exporting = false
+                            if backupURL == nil { backupMessage = "匯出失敗" }
+                        }
+                    } label: {
+                        Label(exporting ? "匯出中…" : "匯出全部資料（含照片、PDF）", systemImage: "square.and.arrow.up.on.square")
+                    }
+                    .disabled(exporting)
+                    Button { importingBackup = true } label: {
+                        Label("從備份還原", systemImage: "arrow.down.doc")
+                    }
+                } header: {
+                    Text("備份")
+                } footer: {
+                    Text("資料只存在這支手機（沒有雲端）。建議偶爾匯出一份存到「檔案」或傳到電腦。還原只會補回缺少的，不會覆蓋現有資料。")
+                }
+                .sheet(item: $backupURL) { ActivityView(items: [$0]) }
+                .fileImporter(isPresented: $importingBackup, allowedContentTypes: [.json]) { result in
+                    if case .success(let url) = result { backupMessage = Backup.restore(from: url, into: context) }
+                }
+                .alert(backupMessage ?? "", isPresented: Binding(get: { backupMessage != nil }, set: { if !$0 { backupMessage = nil } })) {
+                    Button("好") { backupMessage = nil }
                 }
 
                 Section {
@@ -220,5 +260,55 @@ struct ArchivedNotesView: View {
             }
         }
         .navigationTitle("已收起")
+    }
+}
+
+/// 最近刪除：30 天內可以拿回來，或永久刪除。
+struct TrashView: View {
+    @Environment(\.modelContext) private var context
+    @State private var entries: [NoteTrash.Entry] = []
+    @State private var confirmEmpty = false
+
+    var body: some View {
+        List {
+            if entries.isEmpty {
+                Text("沒有最近刪除的筆記。刪掉的筆記會在這裡放 30 天。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(entries) { e in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(e.note.text.components(separatedBy: "\n").first.flatMap { $0.isEmpty ? nil : $0 } ?? "（無標題）").lineLimit(1)
+                        Text("刪除於 \(DateText.mdE(e.deletedAt))・還剩 \(max(0, 30 - (Calendar.current.dateComponents([.day], from: e.deletedAt, to: Date()).day ?? 0))) 天")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("拿回來") {
+                        NoteTrash.restore(e, in: context)
+                        entries = NoteTrash.entries()
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .swipeActions {
+                    Button(role: .destructive) {
+                        NoteTrash.purge(e, in: context)
+                        entries = NoteTrash.entries()
+                    } label: { Label("永久刪除", systemImage: "trash") }
+                }
+            }
+        }
+        .navigationTitle("最近刪除")
+        .toolbar {
+            if !entries.isEmpty {
+                Button("全部清掉") { confirmEmpty = true }
+            }
+        }
+        .confirmationDialog("永久刪除全部 \(entries.count) 則？刪了就救不回來。", isPresented: $confirmEmpty, titleVisibility: .visible) {
+            Button("永久刪除", role: .destructive) {
+                for e in entries { NoteTrash.purge(e, in: context) }
+                entries = NoteTrash.entries()
+            }
+        }
+        .onAppear { entries = NoteTrash.entries() }
     }
 }

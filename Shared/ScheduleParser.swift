@@ -26,6 +26,7 @@ enum ScheduleRules {
     static let builtin: [ScheduleRule] = [
         ScheduleRule(keyword: "劇本", templateID: "script", icon: "emoji:memo"),
         ScheduleRule(keyword: "腳本", templateID: "script", icon: "emoji:memo"),
+        ScheduleRule(keyword: "機位", templateID: "camera", icon: "emoji:movie_camera"),
         ScheduleRule(keyword: "分鏡", templateID: "storyboard", icon: "emoji:film_frames"),
         ScheduleRule(keyword: "器材", templateID: "list", icon: "emoji:movie_camera"),
         ScheduleRule(keyword: "清單", templateID: "list", icon: "emoji:shopping_bags"),

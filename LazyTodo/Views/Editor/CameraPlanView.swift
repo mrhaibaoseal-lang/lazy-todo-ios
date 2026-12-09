@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import CoreTransferable
 import UniformTypeIdentifiers
 
@@ -180,8 +181,54 @@ struct CameraPlanEditor: View {
     @State private var selected: UUID?
     @State private var penKey = "white"
     @State private var showIconPicker = false
+    @State private var undoStack: [CameraPlan] = []
+    @State private var redoStack: [CameraPlan] = []
+    @State private var lastChange: Date = .distantPast
+    @State private var restoring = false
 
     private var selectedIndex: Int? { plan.items.firstIndex { $0.id == selected } }
+
+    private static let clipPrefix = "lazytodo-plan:"
+
+    private func recordUndo(_ old: CameraPlan) {
+        guard !restoring else { restoring = false; return }
+        // 拖曳時連續的變動 0.8 秒內算同一步
+        if Date().timeIntervalSince(lastChange) > 0.8 {
+            undoStack.append(old)
+            if undoStack.count > 50 { undoStack.removeFirst() }
+            redoStack.removeAll()
+        }
+        lastChange = Date()
+    }
+
+    private func undo() {
+        guard let p = undoStack.popLast() else { return }
+        redoStack.append(plan); restoring = true; plan = p; lastChange = .distantPast
+    }
+
+    private func redo() {
+        guard let p = redoStack.popLast() else { return }
+        undoStack.append(plan); restoring = true; plan = p; lastChange = .distantPast
+    }
+
+    /// 複製整張機位圖到剪貼簿（可以貼到別則筆記的機位圖、分鏡格）。
+    private func copyPlan() {
+        guard let d = try? JSONEncoder().encode(plan) else { return }
+        UIPasteboard.general.string = Self.clipPrefix + d.base64EncodedString()
+    }
+
+    private var clipboardPlan: CameraPlan? {
+        guard let s = UIPasteboard.general.string, s.hasPrefix(Self.clipPrefix),
+              let d = Data(base64Encoded: String(s.dropFirst(Self.clipPrefix.count))) else { return nil }
+        return try? JSONDecoder().decode(CameraPlan.self, from: d)
+    }
+
+    /// 貼上：把剪貼簿裡的圖示與線條加進目前這張（全部換新 id）。
+    private func pastePlan() {
+        guard let p = clipboardPlan else { return }
+        plan.items += p.items.map { var x = $0; x.id = UUID(); return x }
+        plan.strokes += p.strokes
+    }
 
     var body: some View {
         NavigationStack {
@@ -211,8 +258,18 @@ struct CameraPlanEditor: View {
                         Label("匯出圖片", systemImage: "square.and.arrow.up")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) { Button("完成") { dismiss() } }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(undoStack.isEmpty)
+                    Button { redo() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(redoStack.isEmpty)
+                    Menu {
+                        Button { copyPlan() } label: { Label("複製整張", systemImage: "doc.on.doc") }
+                        Button { pastePlan() } label: { Label("貼上", systemImage: "doc.on.clipboard") }
+                        Button(role: .destructive) { plan = CameraPlan(); selected = nil } label: { Label("清空", systemImage: "trash") }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    Button("完成") { dismiss() }
+                }
             }
+            .onChange(of: plan) { old, _ in recordUndo(old) }
         }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showIconPicker) {
@@ -274,6 +331,14 @@ struct CameraPlanEditor: View {
             ))
             .padding(8)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            Button {
+                var copy = plan.items[i]
+                copy.id = UUID()
+                copy.x = min(copy.x + 0.06, 0.95)
+                copy.y = min(copy.y + 0.06, 0.95)
+                plan.items.append(copy)
+                selected = copy.id
+            } label: { Image(systemName: "plus.square.on.square") }
             Button(role: .destructive) {
                 plan.items.remove(at: i)
                 selected = nil

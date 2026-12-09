@@ -24,6 +24,9 @@ struct Block: Codable, Identifiable, Equatable {
     var frames: [StoryFrame]? = nil   // 分鏡格
     var icon: String? = nil           // 子頁面圖示
     var projectID: UUID? = nil        // 這一行已經轉成專案
+    var bold: Bool? = nil             // 粗體
+    var colorKey: String? = nil       // 文字顏色（DrawerColor）
+    var highlight: Bool? = nil        // 螢光底
 
     init(_ type: BlockType = .text, text: String = "") {
         self.type = type
@@ -81,6 +84,23 @@ extension Note {
 
     var hasBlocks: Bool { blocksData != nil }
 
+    /// 只有標題、內容還是空的範本（例如日期表「開始寫」先建好的劇本／分鏡）。
+    var isEmptyPlaceholder: Bool {
+        guard kindRaw == "text", photoFileNames.isEmpty, coverPhoto == nil else { return false }
+        let bs = blocksOrLegacy
+        if !bs.plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // 只剩範本自帶的標題也算空
+            let real = bs.filter { ![.h1, .h2].contains($0.type) && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+            if !real.isEmpty { return false }
+        }
+        return !bs.contains { b in
+            b.photo != nil
+            || !(b.plan?.items.isEmpty ?? true) || !(b.plan?.strokes.isEmpty ?? true)
+            || (b.frames ?? []).contains { !$0.plan.items.isEmpty || !$0.plan.strokes.isEmpty || !$0.caption.isEmpty }
+            || !b.children.isEmpty || b.refID != nil || !b.rows.flatMap { $0 }.allSatisfy { $0.isEmpty }
+        }
+    }
+
     /// 沒有區塊的舊筆記，把內文轉成文字區塊。
     var blocksOrLegacy: [Block] {
         if hasBlocks { return blocks }
@@ -126,6 +146,12 @@ struct NoteTemplate: Identifiable {
             var b = Block(.storyboard)
             b.frames = (0..<3).map { _ in StoryFrame() }
             return [b]
+        },
+        NoteTemplate(id: "camera", name: "機位圖", icon: "emoji:movie_camera", summary: "畫攝影機、演員、燈的位置與運鏡",
+                     drawerNames: ["拍片"]) {
+            var b = Block(.cameraPlan)
+            b.plan = CameraPlan()
+            return [Block(.h2, text: "場景"), Block(.text), b, Block(.h2, text: "備註"), Block(.text)]
         },
         NoteTemplate(id: "meeting", name: "會議記錄", icon: "emoji:briefcase", summary: "日期與參加者、討論、決議、待辦",
                      drawerNames: []) {

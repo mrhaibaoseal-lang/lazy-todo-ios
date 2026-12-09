@@ -11,7 +11,7 @@ struct QuickNoteIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let ctx = ModelContext(Persistence.shared)
+        let ctx = Persistence.shared.mainContext
         DrawerDefaults.seedIfNeeded(ctx)
         let outcome = Capture.save(text: text, in: ctx)
         WidgetSync.refresh(ctx)

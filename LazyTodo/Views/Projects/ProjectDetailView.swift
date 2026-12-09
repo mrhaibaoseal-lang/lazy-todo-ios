@@ -20,8 +20,18 @@ struct ProjectDetailView: View {
     @State private var showPDFImporter = false
     @State private var importError: String?
     @State private var importing = false
+    @State private var editingMilestone: Milestone?
+    @State private var addingMilestone = false
 
     var body: some View {
+        if project.isGone {
+            Color.clear.onAppear { dismiss() }
+        } else {
+            mainBody
+        }
+    }
+
+    private var mainBody: some View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -33,11 +43,12 @@ struct ProjectDetailView: View {
                     noteSections
                 }
                 .padding(.horizontal, 18)
-                .padding(.bottom, 120)
+                .padding(.bottom, 160)   // 底部按鈕列不要擋到最後的內容
             }
             bottomBar
         }
         .background(Theme.bg.ignoresSafeArea())
+        .onAppear(perform: fixMisfiledNotes)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -86,12 +97,18 @@ struct ProjectDetailView: View {
         .sheet(isPresented: $showEdit) { NewProjectSheet(project: project) }
         .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
         .sheet(item: $viewingNote) { NoteDetailSheet(note: $0) }
+        .sheet(item: $editingMilestone) { MilestoneEditSheet(project: project, milestone: $0) }
+        .sheet(isPresented: $addingMilestone) { MilestoneEditSheet(project: project, milestone: nil) }
         .confirmationDialog("刪除這個專案？裡面的筆記會保留。", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("刪除專案", role: .destructive) {
-                context.delete(project)
-                try? context.save()
-                Task { await ReviewScheduler.reschedule(context) }
+                let p = project, ctx = context
                 dismiss()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    guard !p.isGone else { return }
+                    ctx.delete(p)
+                    try? ctx.save()
+                    Task { await ReviewScheduler.reschedule(ctx) }
+                }
             }
         }
     }
@@ -181,7 +198,16 @@ struct ProjectDetailView: View {
 
     private var timeline: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("日期表").font(.title3.weight(.bold))
+            HStack {
+                Text("日期表").font(.title3.weight(.bold))
+                Spacer()
+                Button { addingMilestone = true } label: {
+                    Label("新增", systemImage: "plus").font(.subheadline.weight(.semibold))
+                }
+            }
+            if !project.milestones.isEmpty {
+                Text("點一下可改名稱、日期；依日期自動排序").font(.caption).foregroundStyle(Theme.tertiary)
+            }
             if project.milestones.isEmpty {
                 Button { showPaste = true } label: {
                     VStack(spacing: 8) {
@@ -271,17 +297,26 @@ struct ProjectDetailView: View {
         if let sub {
             NavigationLink { ProjectDetailView(project: sub) } label: { inner }.buttonStyle(.plain)
         } else {
-            inner.contextMenu {
-                Button {
-                    _ = ProjectOps.convert(m, context: context)
-                } label: { Label("轉成專案", systemImage: "folder.badge.plus") }
-            }
+            inner
+                .contentShape(Rectangle())
+                .onTapGesture { editingMilestone = m }
+                .contextMenu {
+                    Button { editingMilestone = m } label: { Label("編輯", systemImage: "pencil") }
+                    Button {
+                        _ = ProjectOps.convert(m, context: context)
+                    } label: { Label("轉成專案", systemImage: "folder.badge.plus") }
+                    Button(role: .destructive) {
+                        context.delete(m)
+                        try? context.save()
+                        Task { await ReviewScheduler.reschedule(context) }
+                    } label: { Label("刪除", systemImage: "trash") }
+                }
         }
     }
 
     /// PDF 用檢視器開，其他筆記用編輯器開。
     private func open(_ n: Note) {
-        if n.kindRaw == "pdf" || n.kindRaw == "url" || n.kindRaw == "photo" { viewingNote = n } else { editingNote = n }
+        if n.kindRaw == "pdf" || n.kindRaw == "url" { viewingNote = n } else { editingNote = n }
     }
 
     @ViewBuilder private func noteMenu(_ n: Note) -> some View {
@@ -321,7 +356,9 @@ struct ProjectDetailView: View {
         let notes = project.notes.filter { !$0.archived }.sorted { $0.updatedAt > $1.updatedAt }
         return VStack(alignment: .leading, spacing: 16) {
             ForEach(Array(titles.enumerated()), id: \.offset) { idx, title in
-                let group = notes.filter { ProjectOps.section(for: $0, kind: kind) == idx }
+                let all = notes.filter { ProjectOps.section(for: $0, kind: kind) == idx }
+                // 這區已經有 PDF（例如上傳的劇本、分鏡），就不再顯示空白的同類卡片
+                let group = all.contains { $0.kindRaw == "pdf" } ? all.filter { !$0.isEmptyPlaceholder } : all
                 if !group.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(title).font(.title3.weight(.bold))
@@ -380,6 +417,17 @@ struct ProjectDetailView: View {
         .padding(8)
         .background(.ultraThinMaterial, in: Capsule())
         .padding(.bottom, 10)
+    }
+
+    /// 修正舊資料：拍片專案裡被誤分到「想去想吃」的筆記（例如器材單）搬回「拍片」。
+    private func fixMisfiledNotes() {
+        guard project.kind == .film, let film = drawers.first(where: { $0.name == "拍片" }) else { return }
+        var changed = false
+        for n in project.notes where n.drawer?.name == "想去想吃" {
+            n.drawer = film
+            changed = true
+        }
+        if changed { try? context.save() }
     }
 
     private func newNote(template: NoteTemplate) {

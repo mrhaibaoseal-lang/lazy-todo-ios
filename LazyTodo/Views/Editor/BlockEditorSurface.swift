@@ -19,6 +19,13 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     @State private var showPhotoPicker = false
     @State private var openPhotoAfterInsert = false
     @State private var photoItems: [PhotosPickerItem] = []
+    @State private var undoStack: [[Block]] = []
+    @State private var redoStack: [[Block]] = []
+    @State private var lastSnapshot: Date = .distantPast
+    @State private var restoring = false
+
+    /// 文字最前面放一個看不見的字元：使用者在行首按刪除鍵時它會被刪掉，我們就知道要「併到上一行」。
+    static var sentinel: String { "\u{200B}" }
 
     var body: some View {
         ScrollView {
@@ -26,11 +33,11 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                 header()
 
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach($blocks) { $block in
-                        let id = block.id
+                    // 用 id 查找綁定（不用 ForEach($blocks)），刪除／合併區塊時才不會索引超出範圍閃退
+                    ForEach(blocks.map(\.id), id: \.self) { id in
                         HStack(alignment: .top, spacing: 6) {
                             BlockRow(
-                                block: $block,
+                                block: blockBinding(id),
                                 text: textBinding(id),
                                 focus: $focus,
                                 allowSubpage: allowSubpage,
@@ -39,12 +46,47 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                                 onChangeType: { setType($0, for: id) },
                                 onRecognize: { recognize(id) }
                             )
-                            Image(systemName: "line.3.horizontal")
-                                .font(.caption)
-                                .foregroundStyle(Theme.tertiary)
-                                .frame(width: 22, height: 28)
-                                .contentShape(Rectangle())
-                                .draggable(id.uuidString)
+                            // 把手：點一下出選單（改格式、移動、刪除），按住拖曳排序
+                            Menu {
+                                if isScript {
+                                    Button("場景") { setType(.scene, for: id, forceSet: true) }
+                                    Button("動作") { setType(.action, for: id, forceSet: true) }
+                                    Button("角色") { setType(.character, for: id, forceSet: true) }
+                                    Button("對白") { setType(.dialogue, for: id, forceSet: true) }
+                                    Button("轉場") { setType(.transition, for: id, forceSet: true) }
+                                } else {
+                                    Section("改成") {
+                                        Button { setType(.h1, for: id, forceSet: true) } label: { Label("大標題", systemImage: "textformat.size.larger") }
+                                        Button { setType(.h2, for: id, forceSet: true) } label: { Label("小標題", systemImage: "textformat.size") }
+                                        Button { setType(.text, for: id, forceSet: true) } label: { Label("文字", systemImage: "text.alignleft") }
+                                        Button { setType(.bullet, for: id, forceSet: true) } label: { Label("項目清單", systemImage: "list.bullet") }
+                                        Button { setType(.todo, for: id, forceSet: true) } label: { Label("勾選清單", systemImage: "checkmark.circle") }
+                                        Button { setType(.callout, for: id, forceSet: true) } label: { Label("提示框", systemImage: "lightbulb") }
+                                        Button { setType(.toggle, for: id, forceSet: true) } label: { Label("收合段落", systemImage: "chevron.right.square") }
+                                    }
+                                }
+                                Section("文字樣式") {
+                                    Button { style(id) { $0.bold = !($0.bold ?? false) } } label: { Label("粗體", systemImage: "bold") }
+                                    Button { style(id) { $0.highlight = !($0.highlight ?? false) } } label: { Label("螢光底", systemImage: "highlighter") }
+                                    Menu {
+                                        ForEach(DrawerColor.allCases, id: \.rawValue) { c in
+                                            Button(colorName(c)) { style(id) { $0.colorKey = c.rawValue } }
+                                        }
+                                        Button("預設白色") { style(id) { $0.colorKey = nil } }
+                                    } label: { Label("文字顏色", systemImage: "paintpalette") }
+                                }
+                                Button { duplicate(id) } label: { Label("複製一份", systemImage: "plus.square.on.square") }
+                                Button { move(id, by: -1) } label: { Label("上移", systemImage: "arrow.up") }
+                                Button { move(id, by: 1) } label: { Label("下移", systemImage: "arrow.down") }
+                                Button(role: .destructive) { delete(id) } label: { Label("刪除", systemImage: "trash") }
+                            } label: {
+                                Image(systemName: "line.3.horizontal")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.tertiary)
+                                    .frame(width: 28, height: 30)
+                                    .contentShape(Rectangle())
+                            }
+                            .draggable(id.uuidString)
                         }
                         .dropDestination(for: String.self) { items, _ in
                             guard let s = items.first, let from = UUID(uuidString: s) else { return false }
@@ -101,6 +143,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
         .onAppear {
             if blocks.isEmpty { blocks = [Block(isScript ? .scene : .text)] }
         }
+        .onChange(of: blocks) { old, _ in recordUndo(old) }
     }
 
     // MARK: - 玻璃工具列
@@ -135,6 +178,8 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                     Button { pendingTarget = focus; showPhotoPicker = true } label: { toolIcon("photo") }
                     Button { pendingTarget = focus; showRefPicker = true } label: { toolIcon("at") }
                     Spacer(minLength: 0)
+                    Button { undo() } label: { toolIcon("arrow.uturn.backward") }.disabled(undoStack.isEmpty)
+                    Button { redo() } label: { toolIcon("arrow.uturn.forward") }.disabled(redoStack.isEmpty)
                     Button { focus = nil } label: { toolIcon("keyboard.chevron.compact.down") }
                 }
                 .padding(.horizontal, 6)
@@ -179,11 +224,81 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
 
     private func index(_ id: UUID) -> Int? { blocks.firstIndex { $0.id == id } }
 
+    private func blockBinding(_ id: UUID) -> Binding<Block> {
+        Binding(
+            get: { blocks.first { $0.id == id } ?? Block() },
+            set: { nb in if let i = index(id) { blocks[i] = nb } }
+        )
+    }
+
     private func textBinding(_ id: UUID) -> Binding<String> {
         Binding(
-            get: { blocks.first { $0.id == id }?.text ?? "" },
-            set: { handleInput(id, $0) }
+            get: { Self.sentinel + (blocks.first { $0.id == id }?.text ?? "") },
+            set: { raw in
+                let old = blocks.first { $0.id == id }?.text ?? ""
+                if !raw.contains(Self.sentinel) && raw == old {
+                    // 行首按了刪除鍵
+                    mergeUp(id)
+                    return
+                }
+                handleInput(id, raw.replacingOccurrences(of: Self.sentinel, with: ""))
+            }
         )
+    }
+
+    /// 行首按刪除：清單／標題先變回一般文字；一般文字併到上一行（空行直接刪掉）。
+    private func mergeUp(_ id: UUID) {
+        guard let i = index(id) else { return }
+        let cur = blocks[i]
+        if [.todo, .bullet, .h1, .h2, .callout, .toggle].contains(cur.type) {
+            blocks[i].type = .text
+            return
+        }
+        guard i > 0 else { return }
+        let prev = blocks[i - 1]
+        let textual: Set<BlockType> = [.h1, .h2, .text, .todo, .bullet, .callout, .toggle,
+                                       .scene, .action, .character, .dialogue, .transition]
+        if textual.contains(prev.type) {
+            let pid = prev.id
+            focus = pid
+            blocks[i - 1].text += cur.text
+            blocks.remove(at: i)
+        } else if prev.type == .divider {
+            blocks.remove(at: i - 1)
+        } else if cur.text.isEmpty {
+            focus = nil
+            blocks.remove(at: i)
+        }
+    }
+
+    // MARK: - 復原／重做
+
+    private func recordUndo(_ old: [Block]) {
+        guard !restoring else { restoring = false; return }
+        let now = Date()
+        // 連續打字 1.5 秒內算同一步
+        if now.timeIntervalSince(lastSnapshot) > 1.5 || old.count != blocks.count {
+            undoStack.append(old)
+            if undoStack.count > 60 { undoStack.removeFirst() }
+            redoStack.removeAll()
+        }
+        lastSnapshot = now
+    }
+
+    private func undo() {
+        guard let prev = undoStack.popLast() else { return }
+        redoStack.append(blocks)
+        restoring = true
+        blocks = prev
+        lastSnapshot = .distantPast
+    }
+
+    private func redo() {
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(blocks)
+        restoring = true
+        blocks = next
+        lastSnapshot = .distantPast
     }
 
     private func nextType(after t: BlockType) -> BlockType {
@@ -202,6 +317,35 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     private func handleInput(_ id: UUID, _ new: String) {
         guard let i = index(id) else { return }
         let type = blocks[i].type
+
+        // 一次貼上多行：每一行各自變成一個區塊（清單就是多個項目）
+        let lines = new.components(separatedBy: "\n")
+        if lines.count > 2 || (lines.count == 2 && !lines[1].isEmpty && lines[1].count > 1) {
+            let listType: BlockType? = (type == .todo || type == .bullet) ? type : nil
+            func clean(_ s: String) -> (String, BlockType?) {
+                var t = s.trimmingCharacters(in: .whitespaces)
+                for (p, bt) in [("- ", BlockType.bullet), ("* ", .bullet), ("• ", .bullet), ("・", .bullet),
+                                ("[ ] ", .todo), ("[] ", .todo), ("☐ ", .todo), ("☐", .todo)] where t.hasPrefix(p) {
+                    t.removeFirst(p.count); return (t, bt)
+                }
+                return (t, nil)
+            }
+            let first = clean(lines[0])
+            blocks[i].text = first.0
+            if let bt = first.1, type == .text { blocks[i].type = bt }
+            var insertAt = i + 1
+            var lastID = blocks[i].id
+            for l in lines.dropFirst() {
+                let (t, bt) = clean(l)
+                if t.isEmpty && listType != nil { continue }
+                let nb = Block(listType ?? bt ?? nextType(after: type), text: t)
+                blocks.insert(nb, at: insertAt)
+                insertAt += 1
+                lastID = nb.id
+            }
+            DispatchQueue.main.async { focus = lastID }
+            return
+        }
 
         // Enter：換下一個區塊
         if let nl = new.firstIndex(of: "\n") {
@@ -286,8 +430,36 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     }
 
     private func delete(_ id: UUID) {
+        // 先把游標移到上一行，鍵盤才不會收起又彈出
+        if focus == id, let i = index(id) {
+            focus = i > 0 ? blocks[i - 1].id : (blocks.count > 1 ? blocks[1].id : nil)
+        }
         blocks.removeAll { $0.id == id }
         if blocks.isEmpty { blocks = [Block(isScript ? .scene : .text)] }
+    }
+
+    private func style(_ id: UUID, _ change: (inout Block) -> Void) {
+        guard let i = index(id) else { return }
+        change(&blocks[i])
+    }
+
+    private func colorName(_ c: DrawerColor) -> String {
+        switch c {
+        case .red: return "紅"
+        case .orange: return "橘"
+        case .yellow: return "黃"
+        case .green: return "綠"
+        case .teal: return "青"
+        case .blue: return "藍"
+        case .purple: return "紫"
+        case .pink: return "粉紅"
+        case .gray: return "灰"
+        }
+    }
+
+    private func duplicate(_ id: UUID) {
+        guard let i = index(id) else { return }
+        blocks.insert(blocks[i].fresh(), at: i + 1)
     }
 
     private func move(_ id: UUID, by d: Int) {
