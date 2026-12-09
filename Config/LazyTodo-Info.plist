@@ -48,6 +48,8 @@
 	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>把專案的里程碑同步到行事曆</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>把機位圖、分鏡、筆記裡的圖片存到照片。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>拍一張照片當作圖示</string>
 	<key>LSRequiresIPhoneOS</key>

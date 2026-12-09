@@ -217,7 +217,10 @@ struct TodosView: View {
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) { if selecting { selectionBar } else { inputBar } }
             .confirmationDialog("刪除 \(selected.count) 件待辦？", isPresented: $confirmBulkDelete, titleVisibility: .visible) {
-                Button("刪除", role: .destructive) { bulk { TodoOps.delete($0, in: context) }; endSelecting() }
+                Button("刪除", role: .destructive) {
+                    TodoOps.delete(todos.filter { selected.contains($0.id) }, in: context)
+                    endSelecting()
+                }
             }
             .sheet(item: $detail) { TodoDetailSheet(todo: $0) }
             .sheet(isPresented: $showNewList) { TodoListEditSheet(list: nil) }
@@ -263,7 +266,7 @@ struct TodosView: View {
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
-                withAnimation { TodoOps.delete(t, in: context) }
+                withAnimation { TodoOps.delete(t, in: context, after: 0) }
             } label: { Label("刪除", systemImage: "trash") }
             if !t.isDone {
                 Button {
@@ -345,8 +348,12 @@ struct TodosView: View {
                         Button { editingList = l } label: { Label("改名稱與顏色", systemImage: "pencil") }
                         Button(role: .destructive) {
                             if selectedList?.id == l.id { selectedList = nil }
-                            context.delete(l)
-                            try? context.save()
+                            let ctx = context
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                guard !l.isGone else { return }
+                                ctx.delete(l)
+                                try? ctx.save()
+                            }
                         } label: { Label("刪除清單（待辦保留）", systemImage: "trash") }
                     }
                 }

@@ -13,6 +13,10 @@ struct ProjectCard: View {
     }
 
     var body: some View {
+        if project.isGone { EmptyView() } else { card }
+    }
+
+    private var card: some View {
         HStack(spacing: 14) {
             IconView(ref: project.icon, size: 52)
             VStack(alignment: .leading, spacing: 6) {
@@ -34,9 +38,10 @@ struct ProjectCard: View {
     }
 
     private var subtitle: String {
-        if project.milestones.isEmpty { return "\(project.notes.count) 則筆記" }
+        let ms = project.liveMilestones
+        if ms.isEmpty { return "\(project.notes.count) 則筆記" }
         let next = project.nextMilestone.map { "下一步：\($0.title)" } ?? "里程碑都完成了"
-        return "\(project.doneCount)/\(project.milestones.count)・\(next)"
+        return "\(project.doneCount)/\(ms.count)・\(next)"
     }
 }
 

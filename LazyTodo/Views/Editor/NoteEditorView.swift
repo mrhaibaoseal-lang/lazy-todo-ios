@@ -7,6 +7,7 @@ struct NoteEditorView: View {
     @Bindable var note: Note
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
     @Query private var allProjects: [Project]
     @Query(sort: \UserTemplate.createdAt) private var userTemplates: [UserTemplate]
@@ -60,7 +61,19 @@ struct NoteEditorView: View {
         }
         // 打字時只改畫面；停 0.5 秒才寫進資料庫（並存備份草稿），不會每個字都重畫整個 App
         .onChange(of: blocks) { _, _ in scheduleSave() }
-        .onChange(of: title) { _, _ in scheduleSave() }
+        .onChange(of: title) { _, t in
+            // 標題只能一行：按換行會讓第二行在下次打開時不見
+            if t.contains("\n") { title = t.replacingOccurrences(of: "\n", with: " "); return }
+            scheduleSave()
+        }
+        // 切到別的 App、鎖螢幕：馬上存（不等 0.5 秒），被系統關掉也不會掉字
+        .onChange(of: scenePhase) { _, phase in
+            guard phase != .active, loaded, !deleted, !note.isGone else { return }
+            saveTask?.cancel()
+            DraftBackup.save(note.id, title: title, blocks: blocks)
+            persist()
+            try? context.save()
+        }
         .onDisappear { finish() }
         .sheet(item: $shareURL) { ActivityView(items: [$0]) }
         .alert("存成範本", isPresented: $savingTemplate) {
@@ -92,6 +105,8 @@ struct NoteEditorView: View {
         loaded = true
         let lines = note.text.components(separatedBy: "\n")
         title = lines.first ?? ""
+        // 沒有標題的筆記：text 只有內文，第一行不是標題（不然每次打開都會把內文第一行複製成標題）
+        if note.hasBlocks, !note.text.isEmpty, note.text == note.blocks.plainText { title = "" }
         refs = ReferenceIndex.referencing(note, in: (try? context.fetch(FetchDescriptor<Note>())) ?? [])
         if let d = DraftBackup.load(note.id), d.savedAt > note.updatedAt.addingTimeInterval(1) {
             // 上次沒存進資料庫就中斷（例如當機）：用備份草稿救回來
@@ -119,7 +134,8 @@ struct NoteEditorView: View {
     private func persist() {
         guard loaded, !deleted else { return }
         note.blocks = blocks
-        if note.kindRaw != "url" {
+        // 網址、PDF 筆記保留原本的種類（不然 PDF 會變成一般筆記、看不到原檔）
+        if note.kindRaw != "url" && note.kindRaw != "pdf" {
             let names = blocks.filter { $0.type == .image }.compactMap { $0.photo }
             note.photoFileNames = names
             note.kindRaw = names.isEmpty ? "text" : "photo"

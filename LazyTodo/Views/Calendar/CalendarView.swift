@@ -51,7 +51,7 @@ struct CalendarView: View {
         }
         .sorted { ($0.dueDate ?? .distantPast) < ($1.dueDate ?? .distantPast) }
         for p in projects where !p.finished {
-            r.milestones += p.milestones.filter { cal.isDate($0.date, inSameDayAs: day) }
+            r.milestones += p.liveMilestones.filter { cal.isDate($0.date, inSameDayAs: day) }
             if let dl = p.deadline, cal.isDate(dl, inSameDayAs: day) { r.deadlines.append(p) }
         }
         r.milestones.sort { $0.date < $1.date }
@@ -287,7 +287,7 @@ struct CalendarView: View {
         }
         if parts[0] == "todo", let t = todos.first(where: { $0.id == id }) {
             t.dueDate = t.hasTime ? shifted(t.dueDate ?? day) : cal.startOfDay(for: day)
-        } else if parts[0] == "ms", let m = projects.flatMap({ $0.milestones }).first(where: { $0.id == id }) {
+        } else if parts[0] == "ms", let m = projects.flatMap({ $0.liveMilestones }).first(where: { $0.id == id }) {
             m.date = m.hasTime ? shifted(m.date) : cal.startOfDay(for: day)
             ProjectOps.milestoneMoved(m, context: context)
         } else {

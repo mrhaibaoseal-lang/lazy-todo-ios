@@ -5,8 +5,9 @@ struct RootView: View {
     @StateObject private var router = AppRouter()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.modelContext) private var context
-    @Query private var notes: [Note]
     @State private var openedNote: Note?
+    @State private var openedTodo: TodoItem?
+    @State private var openedProject: Project?
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -36,6 +37,28 @@ struct RootView: View {
             }
         }
         .sheet(item: $openedNote) { NoteDetailSheet(note: $0) }
+        .sheet(item: $openedTodo) { TodoDetailSheet(todo: $0) }
+        .sheet(item: $openedProject) { p in NavigationStack { ProjectDetailView(project: p) }.preferredColorScheme(.dark) }
+        .onReceive(NotificationCenter.default.publisher(for: NotificationHandler.openItem)) { n in
+            openFromNotification(n.userInfo as? [String: String] ?? [:])
+        }
+    }
+
+    /// 點通知打開對應的東西（待辦 → 待辦詳情、筆記 → 筆記、里程碑 → 專案）。
+    private func openFromNotification(_ info: [String: String]) {
+        if let s = info["todoID"], let id = UUID(uuidString: s),
+           let t = (try? context.fetch(FetchDescriptor<TodoItem>(predicate: #Predicate { $0.id == id })))?.first {
+            router.tab = AppRouter.todos
+            openedTodo = t
+        } else if let s = info["noteID"], let id = UUID(uuidString: s),
+                  let n = (try? context.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.id == id })))?.first {
+            router.tab = AppRouter.notes
+            openedNote = n
+        } else if let s = info["milestoneID"], let id = UUID(uuidString: s),
+                  let m = (try? context.fetch(FetchDescriptor<Milestone>(predicate: #Predicate { $0.id == id })))?.first,
+                  let p = m.project {
+            openedProject = p
+        }
     }
 
     private func handle(_ url: URL) {
@@ -63,7 +86,7 @@ struct RootView: View {
         case "note":
             if let id = UUID(uuidString: url.lastPathComponent) {
                 router.tab = AppRouter.notes
-                openedNote = notes.first { $0.id == id }
+                openedNote = (try? context.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.id == id })))?.first
             }
         default:
             break
