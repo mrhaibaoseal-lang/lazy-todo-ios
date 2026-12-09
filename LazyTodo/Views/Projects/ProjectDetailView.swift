@@ -318,13 +318,13 @@ struct ProjectDetailView: View {
     }
 
     @ViewBuilder private func noteMenu(_ n: Note) -> some View {
-        Menu("移到…區") {
+        Menu {
             ForEach(Array(ProjectOps.sectionTitles(project.kind).enumerated()), id: \.offset) { idx, t in
                 Button(t) { n.sectionOverride = idx; try? context.save() }
             }
             Button("自動分區") { n.sectionOverride = nil; try? context.save() }
-        }
-        Menu("連到日期表的里程碑") {
+        } label: { Label("移到…區", systemImage: "arrow.right.square") }
+        Menu {
             ForEach(project.sortedMilestones) { m in
                 Button((m.noteID == n.id ? "✓ " : "") + m.title) {
                     m.noteID = n.id
@@ -332,7 +332,7 @@ struct ProjectDetailView: View {
                     try? context.save()
                 }
             }
-        }
+        } label: { Label("連到日期表的里程碑", systemImage: "link") }
         if let m = project.liveMilestones.first(where: { $0.noteID == n.id }) {
             Button("取消連到「\(m.title)」") { m.noteID = nil; try? context.save() }
         }
