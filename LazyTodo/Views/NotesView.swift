@@ -22,6 +22,7 @@ struct NotesView: View {
 
     private var filtered: [Note] {
         notes.filter { n in
+            if n.archived { return false }
             if let id = filterDrawerID, n.drawer?.id != id { return false }
             let q = search.trimmingCharacters(in: .whitespaces)
             if q.isEmpty { return true }
@@ -208,7 +209,7 @@ struct DrawerDetailView: View {
     @State private var detailNote: Note?
 
     private var sortedNotes: [Note] {
-        drawer.notes.sorted { $0.createdAt > $1.createdAt }
+        drawer.notes.filter { !$0.archived }.sorted { $0.createdAt > $1.createdAt }
     }
 
     var body: some View {

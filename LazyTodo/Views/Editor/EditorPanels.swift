@@ -36,7 +36,7 @@ struct InsertPanel: View {
         }
         // 之後的階段才有：先顯示成灰色
         list.append(Item(id: "img", name: "圖片", icon: "photo", type: .image, keywords: "圖片 照片 截圖 image"))
-        list.append(Item(id: "cam", name: "機位圖", icon: "camera.viewfinder", type: nil, keywords: "機位 畫板 camera"))
+        list.append(Item(id: "cam", name: "機位圖", icon: "camera.viewfinder", type: .cameraPlan, keywords: "機位 畫板 camera"))
         list.append(Item(id: "story", name: "分鏡格", icon: "rectangle.split.3x1", type: nil, keywords: "分鏡 storyboard"))
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         if q.isEmpty { return list }

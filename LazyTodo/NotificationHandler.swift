@@ -1,5 +1,6 @@
 import Foundation
 import UserNotifications
+import SwiftData
 
 /// 負責：註冊通知分類（兩個按鈕）、排 10 秒後的提醒、接收使用者按了哪個按鈕。
 final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
@@ -8,6 +9,10 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
     static let categoryID = "TODO_REMINDER"
     static let doneActionID = "DONE"
     static let snoozeActionID = "SNOOZE"
+    static let draftCategoryID = "DRAFT_REVIEW"
+    static let reviewNoteCategoryID = "REVIEW_NOTE"
+    static let keepActionID = "KEEP"
+    static let archiveActionID = "ARCHIVE"
 
     /// 收到按鈕結果後發給畫面的通知，讓畫面重新讀資料。
     static let didReceiveAction = Notification.Name("LazyTodoDidReceiveAction")
@@ -24,7 +29,13 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([category])
+        let keep = UNNotificationAction(identifier: Self.keepActionID, title: "還要", options: [])
+        let archive = UNNotificationAction(identifier: Self.archiveActionID, title: "收起來", options: [])
+        let draft = UNNotificationCategory(identifier: Self.draftCategoryID, actions: [keep, archive],
+                                           intentIdentifiers: [], options: [])
+        let review = UNNotificationCategory(identifier: Self.reviewNoteCategoryID, actions: [],
+                                            intentIdentifiers: [], options: [])
+        center.setNotificationCategories([category, draft, review])
     }
 
     /// 先請求權限，再排一個 10 秒後的本機通知。回傳給畫面顯示的結果文字。
@@ -70,6 +81,10 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
             name = "做完了"
         case Self.snoozeActionID:
             name = "明天再說"
+        case Self.keepActionID:
+            name = "草稿還要"
+        case Self.archiveActionID:
+            name = "草稿收起來"
         case UNNotificationDefaultActionIdentifier:
             name = "點了通知本身（沒有按按鈕）"
         case UNNotificationDismissActionIdentifier:
@@ -83,8 +98,48 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
         formatter.dateFormat = "M/d HH:mm:ss"
         SharedStore.saveLastAction("\(name)（\(formatter.string(from: Date()))）")
 
+        let info = response.notification.request.content.userInfo
+        let actionID = response.actionIdentifier
+        await MainActor.run { Self.apply(action: actionID, info: info) }
+
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: Self.didReceiveAction, object: nil)
         }
+    }
+
+    /// 通知上的按鈕真的改資料：做完了、明天再說、草稿還要／收起來。
+    @MainActor
+    static func apply(action: String, info: [AnyHashable: Any]) {
+        let ctx = ModelContext(Persistence.shared)
+        let cal = Calendar.current
+
+        if let s = info["todoID"] as? String, let id = UUID(uuidString: s),
+           let todo = (try? ctx.fetch(FetchDescriptor<TodoItem>(predicate: #Predicate { $0.id == id })))?.first {
+            if action == doneActionID {
+                todo.isDone = true
+                todo.doneAt = Date()
+            } else if action == snoozeActionID {
+                let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date())) ?? Date()
+                if todo.hasTime, let d = todo.dueDate {
+                    let c = cal.dateComponents([.hour, .minute], from: d)
+                    todo.dueDate = cal.date(bySettingHour: c.hour ?? 9, minute: c.minute ?? 0, second: 0, of: tomorrow)
+                } else {
+                    todo.dueDate = tomorrow
+                }
+            }
+        }
+
+        if let s = info["noteID"] as? String, let id = UUID(uuidString: s),
+           let note = (try? ctx.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.id == id })))?.first {
+            if action == keepActionID {
+                note.updatedAt = Date()
+            } else if action == archiveActionID {
+                note.archived = true
+            }
+        }
+
+        try? ctx.save()
+        WidgetSync.refresh(ctx)
+        Task { await ReviewScheduler.reschedule(ctx) }
     }
 }

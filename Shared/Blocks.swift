@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 enum BlockType: String, Codable, CaseIterable {
-    case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image
+    case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image, cameraPlan
     case scene, action, character, dialogue, transition
 }
 
@@ -20,6 +20,7 @@ struct Block: Codable, Identifiable, Equatable {
     var refMode = "sync"          // link / sync
     var url: String? = nil
     var photo: String? = nil      // 圖片區塊的檔名
+    var plan: CameraPlan? = nil   // 機位圖
 
     init(_ type: BlockType = .text, text: String = "") {
         self.type = type
@@ -134,4 +135,26 @@ struct NoteTemplate: Identifiable {
             [Block(.text)]
         },
     ]
+}
+
+// MARK: - 機位圖
+
+/// 機位圖上的一個圖示（座標都是 0～1 的比例，所以大小怎麼變都對得上）。
+struct PlanItem: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var kind: String          // camera / actor / light / prop / arrow / text
+    var x: Double
+    var y: Double
+    var rotation: Double = 0  // 度
+    var label: String = ""
+}
+
+struct PlanStroke: Codable, Equatable {
+    var points: [[Double]]    // [[x, y], ...]
+    var colorKey: String
+}
+
+struct CameraPlan: Codable, Equatable {
+    var items: [PlanItem] = []
+    var strokes: [PlanStroke] = []
 }
