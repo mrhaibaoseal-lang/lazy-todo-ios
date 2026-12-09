@@ -129,6 +129,16 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
             }
         }
 
+        if let s = info["milestoneID"] as? String, let id = UUID(uuidString: s),
+           let m = (try? ctx.fetch(FetchDescriptor<Milestone>(predicate: #Predicate { $0.id == id })))?.first {
+            if action == doneActionID {
+                m.done = true
+                m.doneAt = Date()
+            } else if action == snoozeActionID {
+                m.date = cal.date(byAdding: .day, value: 1, to: m.date) ?? m.date
+            }
+        }
+
         if let s = info["noteID"] as? String, let id = UUID(uuidString: s),
            let note = (try? ctx.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.id == id })))?.first {
             if action == keepActionID {

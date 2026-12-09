@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 enum NotesMode: String, CaseIterable, Identifiable {
-    case card = "卡片", list = "清單", drawer = "抽屜"
+    case card = "卡片", list = "清單", drawer = "抽屜", project = "專案"
     var id: String { rawValue }
 }
 
@@ -14,15 +14,21 @@ struct NotesView: View {
 
     @State private var mode: NotesMode = .card
     @State private var filterDrawerID: UUID?
+    @State private var filterSource: String?
     @State private var search = ""
     @State private var detailNote: Note?
     @State private var showNew = false
     @State private var editingNote: Note?
     @State private var showDrawers = false
 
+    private var sources: [String] {
+        Array(Set(notes.filter { !$0.archived }.compactMap { $0.sourceSlug })).sorted()
+    }
+
     private var filtered: [Note] {
         notes.filter { n in
             if n.archived { return false }
+            if let s = filterSource, n.sourceSlug != s { return false }
             if let id = filterDrawerID, n.drawer?.id != id { return false }
             let q = search.trimmingCharacters(in: .whitespaces)
             if q.isEmpty { return true }
@@ -40,12 +46,13 @@ struct NotesView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    if mode != .drawer { chips }
+                    if mode != .drawer && mode != .project { chips }
 
                     switch mode {
                     case .card: wall
                     case .list: list
                     case .drawer: drawerGrid
+                    case .project: ProjectsListView()
                     }
                 }
                 .padding(.horizontal, 18)
@@ -89,6 +96,17 @@ struct NotesView: View {
                         filterDrawerID = (filterDrawerID == d.id) ? nil : d.id
                     }
                 }
+                ForEach(sources, id: \.self) { slug in
+                    Button { filterSource = (filterSource == slug) ? nil : slug } label: {
+                        IconView(ref: IconRef.app(slug), size: 28)
+                            .padding(2)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .stroke(Color.white, lineWidth: filterSource == slug ? 2 : 0)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
     }
@@ -96,7 +114,7 @@ struct NotesView: View {
     private func chip(title: String, icon: String?, color: Color, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.caption) }
+                if let icon { IconView(ref: icon, size: 16) }
                 Text(title).font(.footnote.weight(.semibold))
             }
             .foregroundStyle(selected ? Color.black : color)
@@ -162,10 +180,9 @@ struct NotesView: View {
 
     private func listRow(_ note: Note) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: note.drawer.displayIcon)
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(note.drawer.tint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            IconView(ref: note.drawer.displayIcon, size: 30)
+                .frame(width: 38, height: 38)
+                .background(note.drawer.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(note.headline).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
                 Text(note.drawer.displayName + (note.sourceName.map { "・\($0)" } ?? ""))
@@ -193,7 +210,7 @@ struct NotesView: View {
 
     private var emptyView: some View {
         VStack(spacing: 8) {
-            Image(systemName: "square.and.pencil").font(.largeTitle).foregroundStyle(Theme.tertiary)
+            IconView(ref: IconRef.emoji("bookmark_tabs"), size: 84)
             Text("還沒有筆記").font(.headline).foregroundStyle(.white)
             Text("到「今日」頁的輸入框，或按右上角 ＋ 新增").font(.footnote).foregroundStyle(Theme.secondary)
         }
@@ -216,12 +233,9 @@ struct DrawerDetailView: View {
         ScrollView {
             VStack(spacing: 18) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .fill(LinearGradient(colors: [drawer.tint, drawer.tint.opacity(0.4)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Image(systemName: drawer.icon)
-                        .font(.system(size: 70, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.92))
+                    RoundedRectangle(cornerRadius: 26, style: .continuous).fill(drawer.tint.opacity(0.16))
+                    RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(drawer.tint.opacity(0.4), lineWidth: 1)
+                    IconView(ref: drawer.icon, size: 120)
                 }
                 .frame(width: 200, height: 200)
                 .padding(.top, 8)

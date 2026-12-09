@@ -110,3 +110,4 @@ jobs:
         uses: mrhaibaoseal-lang/feather-source@main
         with:
           ipa: LazyTodo-unsigned.ipa
+          icon: Assets/AppIcon-1024.png

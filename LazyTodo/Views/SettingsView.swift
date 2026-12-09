@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import UserNotifications
+import UIKit
 
 struct SettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -11,6 +12,7 @@ struct SettingsView: View {
     @State private var diag = Diagnostics()
     @State private var lastAction = ""
     @State private var reminderMessage = ""
+    @State private var currentAppIcon: String? = UIApplication.shared.alternateIconName
 
     var body: some View {
         NavigationStack {
@@ -19,16 +21,37 @@ struct SettingsView: View {
                     NavigationLink {
                         DrawerManagerView()
                     } label: {
-                        Label("管理抽屜", systemImage: "tray.2")
+                        IconLabel(title: "管理抽屜", ref: IconRef.emoji("bookmark_tabs"))
                     }
                     NavigationLink {
                         ArchivedNotesView()
                     } label: {
-                        Label("已收起的筆記（\(archivedNotes.count)）", systemImage: "archivebox")
+                        IconLabel(title: "已收起的筆記（\(archivedNotes.count)）", ref: IconRef.emoji("clipboard"))
                     }
                     LabeledContent("筆記", value: "\(notes.count) 則")
                     LabeledContent("待辦", value: "\(todos.count) 筆")
                     LabeledContent("照片用量", value: ByteCountFormatter.string(fromByteCount: Int64(PhotoStore.totalBytes()), countStyle: .file))
+                }
+
+                Section {
+                    ForEach(appIconOptions, id: \.title) { opt in
+                        Button {
+                            UIApplication.shared.setAlternateIconName(opt.name) { _ in
+                                DispatchQueue.main.async { currentAppIcon = UIApplication.shared.alternateIconName }
+                            }
+                        } label: {
+                            HStack(spacing: 12) {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(opt.preview)
+                                    .frame(width: 32, height: 32)
+                                Text(opt.title).foregroundStyle(.primary)
+                                Spacer()
+                                if currentAppIcon == opt.name { Image(systemName: "checkmark").foregroundStyle(.orange) }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("App 圖示配色")
                 }
 
                 Section {
@@ -66,6 +89,14 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NotificationHandler.didReceiveAction)) { _ in
             reloadAll()
         }
+    }
+
+    private var appIconOptions: [(title: String, name: String?, preview: AnyShapeStyle)] {
+        [
+            ("主色（靛藍）", nil, AnyShapeStyle(LinearGradient(colors: [Color(red: 0.49, green: 0.49, blue: 0.96), Color(red: 0.26, green: 0.22, blue: 0.79)], startPoint: .topLeading, endPoint: .bottomTrailing))),
+            ("深色", "AppIconDark", AnyShapeStyle(Color(red: 0.11, green: 0.11, blue: 0.12))),
+            ("黑白", "AppIconMono", AnyShapeStyle(Color.black)),
+        ]
     }
 
     private func reloadAll() {

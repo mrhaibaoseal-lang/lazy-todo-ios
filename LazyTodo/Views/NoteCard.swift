@@ -6,7 +6,7 @@ struct NoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
-                Image(systemName: note.drawer.displayIcon).font(.caption2)
+                IconView(ref: note.drawer.displayIcon, size: 16)
                 Text(note.drawer.displayName).font(.caption2.weight(.semibold))
                 Spacer(minLength: 0)
                 if note.visited {
@@ -43,6 +43,9 @@ struct NoteCard: View {
             }
 
             HStack(spacing: 6) {
+                if let slug = note.sourceSlug {
+                    IconView(ref: IconRef.app(slug), size: 16)
+                }
                 Text(DateText.relative(note.createdAt))
                 if note.convertedToTodo {
                     Image(systemName: "checklist")
@@ -64,15 +67,12 @@ struct DrawerTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .bottomLeading) {
+            ZStack {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(LinearGradient(
-                        colors: [drawer.tint, drawer.tint.opacity(0.45)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing))
-                Image(systemName: drawer.icon)
-                    .font(.system(size: size * 0.34, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .padding(12)
+                    .fill(drawer.tint.opacity(0.16))
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(drawer.tint.opacity(0.4), lineWidth: 1)
+                IconView(ref: drawer.icon, size: size * 0.6)
             }
             .frame(width: size, height: size)
 

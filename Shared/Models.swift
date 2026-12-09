@@ -45,6 +45,9 @@ final class Note {
     var coverColorKey: String? = nil
     var isScript: Bool = false         // 劇本模式
     var archived: Bool = false         // 收起來（草稿 3 天沒動、使用者選「收起來」）
+    var coverStyle: String? = nil      // color / icon / photo
+    var coverPhoto: String? = nil
+    var project: Project? = nil        // 這則筆記是為了哪個專案
 
     init(text: String) {
         self.text = text
@@ -72,6 +75,7 @@ final class TodoItem {
 
 extension Note {
     var url: URL? { urlString.flatMap(URL.init(string:)) }
+    var sourceSlug: String? { AppSource.slug(for: url) }
 
     private var lines: [String] {
         text.components(separatedBy: .newlines)
@@ -94,5 +98,162 @@ extension Note {
         if linkTitle == nil || linkTitle?.isEmpty == true { rest = Array(rest.dropFirst()) }
         if let u = urlString { rest.removeAll { $0 == u } }
         return rest.joined(separator: "\n")
+    }
+}
+
+/// 使用者自己存的範本（從一則筆記「存成範本」）。
+@Model
+final class UserTemplate {
+    var id: UUID = UUID()
+    var name: String = ""
+    var icon: String = "emoji:memo"
+    var summary: String = ""
+    var blocksData: Data? = nil
+    var isScript: Bool = false
+    var drawerName: String? = nil
+    var createdAt: Date = Date()
+
+    init(name: String, icon: String = "emoji:memo", summary: String = "", blocks: [Block], isScript: Bool = false, drawerName: String? = nil) {
+        self.name = name
+        self.icon = icon
+        self.summary = summary
+        self.blocksData = try? JSONEncoder().encode(blocks)
+        self.isScript = isScript
+        self.drawerName = drawerName
+    }
+
+    var blocks: [Block] {
+        guard let d = blocksData else { return [] }
+        return (try? JSONDecoder().decode([Block].self, from: d)) ?? []
+    }
+}
+
+/// 專案：為了哪件事（一部片、一門課、一趟旅行…）。和抽屜是兩種分類，一則筆記可以同時屬於兩者。
+@Model
+final class Project {
+    var id: UUID = UUID()
+    var name: String = ""
+    var icon: String = "emoji:clapper"
+    var colorKey: String = "purple"
+    var kindRaw: String = "film"        // film / course / trip / app / blank
+    var startDate: Date? = nil          // 重要日期（例如開拍日）
+    var startLabel: String = "開拍"
+    var deadline: Date? = nil           // 繳交期限
+    var deadlineLabel: String = "交片"
+    var remindDays: [Int] = [7, 1]      // 期限前幾天提醒
+    var courseID: UUID? = nil           // 屬於哪個課程專案
+    var finished: Bool = false
+    var syncCalendar: Bool = false
+    var sourceMilestoneID: UUID? = nil  // 由哪個里程碑轉來
+    var sourceBlockID: UUID? = nil      // 由哪一行清單轉來
+    var createdAt: Date = Date()
+
+    @Relationship(deleteRule: .nullify, inverse: \Note.project)
+    var notes: [Note] = []
+
+    @Relationship(deleteRule: .cascade, inverse: \Milestone.project)
+    var milestones: [Milestone] = []
+
+    init(name: String, kind: String = "film", icon: String = "emoji:clapper") {
+        self.name = name
+        self.kindRaw = kind
+        self.icon = icon
+    }
+}
+
+/// 里程碑：日期表裡的一行。可以打勾、各自提醒，旁邊有「開始寫」。
+@Model
+final class Milestone {
+    var id: UUID = UUID()
+    var title: String = ""
+    var date: Date = Date()
+    var hasTime: Bool = false
+    var tentative: Bool = false         // 暫訂
+    var done: Bool = false
+    var doneAt: Date? = nil
+    var icon: String = "emoji:calendar"
+    var templateID: String? = nil       // 建議的範本
+    var noteID: UUID? = nil             // 已經開始寫的筆記
+    var remindEve: Bool = true          // 前一天 21:00
+    var remindDay: Bool = true          // 當天 9:00
+    var eventID: String? = nil          // 行事曆事件
+    var projectID: UUID? = nil          // 這個里程碑已經轉成專案
+    var createdAt: Date = Date()
+    var project: Project? = nil
+
+    init(title: String, date: Date) {
+        self.title = title
+        self.date = date
+    }
+}
+
+enum ProjectKind: String, CaseIterable, Identifiable {
+    case film, course, trip, app, blank
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .film: return "拍片"
+        case .course: return "課程"
+        case .trip: return "旅行"
+        case .app: return "App／作品"
+        case .blank: return "空白"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .film: return "emoji:clapper"
+        case .course: return "emoji:books"
+        case .trip: return "emoji:airplane"
+        case .app: return "emoji:laptop"
+        case .blank: return "emoji:bookmark_tabs"
+        }
+    }
+
+    var startLabel: String {
+        switch self {
+        case .film: return "開拍"
+        case .course: return "開始"
+        case .trip: return "出發"
+        case .app: return "開始"
+        case .blank: return "開始"
+        }
+    }
+
+    var deadlineLabel: String {
+        switch self {
+        case .film: return "交片"
+        case .course: return "交件"
+        case .trip: return "回程"
+        case .app: return "上線"
+        case .blank: return "期限"
+        }
+    }
+}
+
+extension Project {
+    var kind: ProjectKind { ProjectKind(rawValue: kindRaw) ?? .blank }
+
+    var sortedMilestones: [Milestone] { milestones.sorted { $0.date < $1.date } }
+    var doneCount: Int { milestones.filter { $0.done }.count }
+
+    var nextMilestone: Milestone? { sortedMilestones.first { !$0.done } }
+
+    var progress: Double {
+        milestones.isEmpty ? 0 : Double(doneCount) / Double(milestones.count)
+    }
+
+    /// 距離期限還有幾天（今天算 0，過了是負數）。
+    var daysToDeadline: Int? {
+        guard let d = deadline else { return nil }
+        let cal = Calendar.current
+        return cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: d)).day
+    }
+
+    /// 最近有在寫的程度（給「最近在寫的專案排第一」用）。
+    var lastActivity: Date {
+        let noteDate = notes.map { $0.updatedAt }.max() ?? createdAt
+        return max(noteDate, createdAt)
     }
 }

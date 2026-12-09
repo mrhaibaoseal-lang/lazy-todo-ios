@@ -1,4 +1,6 @@
 import SwiftUI
+import CoreTransferable
+import UniformTypeIdentifiers
 
 enum PlanKind {
     static let all: [(kind: String, name: String, icon: String, color: Color)] = [
@@ -28,11 +30,13 @@ struct CameraPlanCanvas: View {
     var mode: PlanMode = .move
     @Binding var selected: UUID?
     var penKey: String = "white"
+    var aspect: Double = 4.0 / 3.0
 
     @State private var live: [[Double]] = []
 
     init(plan: Binding<CameraPlan>, editable: Bool = false, mode: PlanMode = .move,
-         selected: Binding<UUID?> = .constant(nil), penKey: String = "white") {
+         selected: Binding<UUID?> = .constant(nil), penKey: String = "white", aspect: Double = 4.0 / 3.0) {
+        self.aspect = aspect
         self._plan = plan
         self.editable = editable
         self.mode = mode
@@ -124,7 +128,7 @@ struct CameraPlanCanvas: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.5))
             .onTapGesture { if editable { selected = nil } }
         }
-        .aspectRatio(4.0 / 3.0, contentMode: .fit)
+        .aspectRatio(aspect, contentMode: .fit)
     }
 }
 
@@ -135,7 +139,13 @@ struct PlanItemView: View {
     var body: some View {
         let info = PlanKind.info(item.kind)
         VStack(spacing: 2) {
-            if item.kind == "text" {
+            if item.kind == "custom" {
+                IconView(ref: item.icon, size: 40)
+                    .rotationEffect(.degrees(item.rotation))
+                if !item.label.isEmpty {
+                    Text(item.label).font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                }
+            } else if item.kind == "text" {
                 Text(item.label.isEmpty ? "文字" : item.label)
                     .font(.footnote.weight(.bold))
                     .foregroundStyle(info.color)
@@ -163,18 +173,20 @@ struct PlanItemView: View {
 /// 全螢幕機位圖編輯器。
 struct CameraPlanEditor: View {
     @Binding var plan: CameraPlan
+    var aspect: Double = 4.0 / 3.0
     @Environment(\.dismiss) private var dismiss
 
     @State private var mode: PlanMode = .move
     @State private var selected: UUID?
     @State private var penKey = "white"
+    @State private var showIconPicker = false
 
     private var selectedIndex: Int? { plan.items.firstIndex { $0.id == selected } }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 14) {
-                CameraPlanCanvas(plan: $plan, editable: true, mode: mode, selected: $selected, penKey: penKey)
+                CameraPlanCanvas(plan: $plan, editable: true, mode: mode, selected: $selected, penKey: penKey, aspect: aspect)
 
                 Picker("模式", selection: $mode) {
                     ForEach(PlanMode.allCases) { Text($0.rawValue).tag($0) }
@@ -194,10 +206,23 @@ struct CameraPlanEditor: View {
             .navigationTitle("機位圖")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    ShareLink(item: PlanImage(plan: plan, aspect: aspect), preview: SharePreview("機位圖")) {
+                        Label("匯出圖片", systemImage: "square.and.arrow.up")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) { Button("完成") { dismiss() } }
             }
         }
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showIconPicker) {
+            IconPickerSheet { ref in
+                var item = PlanItem(kind: "custom", x: 0.5, y: 0.5)
+                item.icon = ref
+                plan.items.append(item)
+                selected = item.id
+            }
+        }
     }
 
     private var palette: some View {
@@ -205,6 +230,16 @@ struct CameraPlanEditor: View {
             Text("點一下加進畫面，再用手指拖到位置").font(.caption).foregroundStyle(Theme.secondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
+                    Button { showIconPicker = true } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 48, height: 48)
+                                .background(Theme.card2, in: Circle())
+                            Text("自訂道具").font(.caption2).foregroundStyle(.white)
+                        }
+                    }
                     ForEach(PlanKind.all, id: \.kind) { k in
                         Button { add(k.kind) } label: {
                             VStack(spacing: 4) {
@@ -279,6 +314,9 @@ struct CameraPlanBlockView: View {
         VStack(alignment: .leading, spacing: 8) {
             CameraPlanCanvas(plan: planBinding)
                 .onTapGesture { editing = true }
+            ShareLink(item: PlanImage(plan: block.plan ?? CameraPlan(), aspect: 4.0 / 3.0), preview: SharePreview("機位圖")) {
+                Label("匯出圖片", systemImage: "square.and.arrow.up").font(.footnote)
+            }
             Button { editing = true } label: {
                 Label((block.plan?.items.isEmpty ?? true) && (block.plan?.strokes.isEmpty ?? true) ? "開始畫機位圖" : "編輯機位圖",
                       systemImage: "camera.viewfinder")
@@ -286,5 +324,98 @@ struct CameraPlanBlockView: View {
             }
         }
         .fullScreenCover(isPresented: $editing) { CameraPlanEditor(plan: planBinding) }
+    }
+}
+
+/// 機位圖／分鏡草圖匯出成 PNG（按分享時才畫）。
+struct PlanImage: Transferable {
+    let plan: CameraPlan
+    let aspect: Double
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .png) { item in
+            let data: Data? = await MainActor.run { PlanImage.render(item.plan, aspect: item.aspect) }
+            guard let data else { throw CocoaError(.fileWriteUnknown) }
+            return data
+        }
+    }
+
+    @MainActor
+    static func render(_ plan: CameraPlan, aspect: Double) -> Data? {
+        let width: CGFloat = 1200
+        let view = CameraPlanCanvas(plan: .constant(plan), aspect: aspect)
+            .frame(width: width, height: width / aspect)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        return renderer.uiImage?.pngData()
+    }
+}
+
+/// 分鏡格區塊：一排排小格子，每格一張草圖＋說明＋鏡頭大小。
+struct StoryboardBlockView: View {
+    @Binding var block: Block
+    @State private var editingID: UUID?
+
+    private var frames: Binding<[StoryFrame]> {
+        Binding(get: { block.frames ?? [] }, set: { block.frames = $0 })
+    }
+
+    private func planBinding(_ id: UUID) -> Binding<CameraPlan> {
+        Binding(
+            get: { frames.wrappedValue.first { $0.id == id }?.plan ?? CameraPlan() },
+            set: { new in
+                var arr = frames.wrappedValue
+                if let i = arr.firstIndex(where: { $0.id == id }) {
+                    arr[i].plan = new
+                    frames.wrappedValue = arr
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 12) {
+                ForEach(frames) { $frame in
+                    let number = (frames.wrappedValue.firstIndex { $0.id == frame.id } ?? 0) + 1
+                    VStack(alignment: .leading, spacing: 6) {
+                        CameraPlanCanvas(plan: .constant(frame.plan), aspect: 16.0 / 9.0)
+                            .overlay(alignment: .topLeading) {
+                                Text("\(number)")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 20, height: 20)
+                                    .background(Theme.accent, in: Circle())
+                                    .padding(6)
+                            }
+                            .onTapGesture { editingID = frame.id }
+                        TextField("這格在演什麼", text: $frame.caption, axis: .vertical)
+                            .font(.caption)
+                            .foregroundStyle(.white)
+                        Menu {
+                            ForEach(ShotSize.all, id: \.self) { s in Button(s) { frame.shot = s } }
+                            Button("不標") { frame.shot = "" }
+                        } label: {
+                            Text(frame.shot.isEmpty ? "鏡頭大小" : frame.shot)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(frame.shot.isEmpty ? Theme.tertiary : Theme.accent)
+                        }
+                    }
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            frames.wrappedValue.removeAll { $0.id == frame.id }
+                        } label: { Label("刪除這格", systemImage: "trash") }
+                    }
+                }
+            }
+            Button { frames.wrappedValue.append(StoryFrame()) } label: {
+                Label("加一格", systemImage: "plus.rectangle").font(.footnote.weight(.semibold))
+            }
+        }
+        .fullScreenCover(isPresented: Binding(get: { editingID != nil }, set: { if !$0 { editingID = nil } })) {
+            if let id = editingID {
+                CameraPlanEditor(plan: planBinding(id), aspect: 16.0 / 9.0)
+            }
+        }
     }
 }

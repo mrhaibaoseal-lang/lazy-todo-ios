@@ -34,6 +34,8 @@ final class ShareModel: ObservableObject {
     @Published var images: [UIImage] = []
     @Published var drawers: [Drawer] = []
     @Published var chosenDrawerID: UUID?
+    @Published var projects: [Project] = []
+    @Published var chosenProjectID: UUID?
     @Published var userNote = ""
 
     private var imageDatas: [Data] = []
@@ -44,12 +46,17 @@ final class ShareModel: ObservableObject {
     }
 
     var chosenDrawer: Drawer? { drawers.first { $0.id == chosenDrawerID } }
+    var chosenProject: Project? { projects.first { $0.id == chosenProjectID } }
 
     // MARK: 讀取分享內容
 
     func load() async {
         DrawerDefaults.seedIfNeeded(context)
         drawers = (try? context.fetch(FetchDescriptor<Drawer>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
+
+        projects = ((try? context.fetch(FetchDescriptor<Project>())) ?? [])
+            .filter { !$0.finished }
+            .sorted { $0.lastActivity > $1.lastActivity }
 
         let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
         for item in items {
@@ -114,6 +121,7 @@ final class ShareModel: ObservableObject {
     func save() async {
         isSaving = true
         let drawer = chosenDrawer
+        let project = chosenProject
         var parts: [String] = [userNote, sharedText]
         if let u = url, !sharedText.contains(u.absoluteString) { parts.append(u.absoluteString) }
         let text = parts
@@ -122,11 +130,16 @@ final class ShareModel: ObservableObject {
             .joined(separator: "\n")
 
         if !imageDatas.isEmpty {
-            await Capture.savePhotos(imageDatas, extraText: text, drawer: drawer, in: context)
+            let outcome = await Capture.savePhotos(imageDatas, extraText: text, drawer: drawer, in: context)
+            if let project, let note = outcome.note {
+                note.project = project
+                try? context.save()
+            }
         } else {
             let outcome = Capture.save(text: text, in: context)
             if let note = outcome.note {
                 note.drawer = drawer
+                note.project = project
                 try? context.save()
                 if note.kindRaw == "url" { await Capture.enrich(note, in: context) }
             }
@@ -152,6 +165,7 @@ struct ShareView: View {
                     } else {
                         preview
                         drawerChips
+                        projectChips
                         TextField("備註（可不填）", text: $model.userNote, axis: .vertical)
                             .padding(12)
                             .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -221,7 +235,7 @@ struct ShareView: View {
             Text("抽屜（已先猜好，可以改）").font(.footnote).foregroundStyle(.secondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    chip("未分類", icon: "tray", color: .gray, selected: model.chosenDrawerID == nil) {
+                    chip("未分類", icon: "sf:tray", color: .gray, selected: model.chosenDrawerID == nil) {
                         model.chosenDrawerID = nil
                     }
                     ForEach(model.drawers) { d in
@@ -234,10 +248,30 @@ struct ShareView: View {
         }
     }
 
+    @ViewBuilder private var projectChips: some View {
+        if !model.projects.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("放進專案（選填）").font(.footnote).foregroundStyle(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        chip("不放", icon: "sf:xmark", color: .gray, selected: model.chosenProjectID == nil) {
+                            model.chosenProjectID = nil
+                        }
+                        ForEach(model.projects) { p in
+                            chip(p.name, icon: p.icon, color: .purple, selected: model.chosenProjectID == p.id) {
+                                model.chosenProjectID = p.id
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func chip(_ title: String, icon: String, color: Color, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: icon).font(.caption)
+                IconView(ref: icon, size: 16)
                 Text(title).font(.footnote.weight(.semibold))
             }
             .foregroundStyle(selected ? Color.black : color)

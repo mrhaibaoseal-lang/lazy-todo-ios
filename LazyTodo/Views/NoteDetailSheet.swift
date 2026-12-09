@@ -122,7 +122,7 @@ struct NoteDetailSheet: View {
                     note.drawer = d
                     try? context.save()
                 } label: {
-                    Label(d.name, systemImage: d.icon)
+                    IconLabel(title: d.name, ref: d.icon)
                 }
             }
             Button {
@@ -133,7 +133,7 @@ struct NoteDetailSheet: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: note.drawer.displayIcon)
+                IconView(ref: note.drawer.displayIcon, size: 20)
                 Text(note.drawer.displayName)
                 Image(systemName: "chevron.up.chevron.down").font(.caption2)
             }

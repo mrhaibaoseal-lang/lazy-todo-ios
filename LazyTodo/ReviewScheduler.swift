@@ -59,6 +59,41 @@ enum ReviewScheduler {
             }
         }
 
+        // 專案：里程碑（前一晚 21:00、當天 9:00）與期限（前 N 天 9:00）
+        let projects = (try? context.fetch(FetchDescriptor<Project>())) ?? []
+        for p in projects where !p.finished {
+            for m in p.milestones where !m.done {
+                let info = ["milestoneID": m.id.uuidString]
+                if m.remindEve, let day = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: m.date)) {
+                    let fire = at(21, on: day)
+                    if fire > now {
+                        let id = "\(prefix)M.\(m.id).eve"
+                        wanted[id] = (fire, request(id: id, title: "明天：\(m.title)", body: "專案「\(p.name)」\(m.tentative ? "（暫訂）" : "")",
+                                                    fire: fire, category: "TODO_REMINDER", userInfo: info))
+                    }
+                }
+                if m.remindDay {
+                    let fire = m.hasTime ? m.date : at(9, on: m.date)
+                    if fire > now {
+                        let id = "\(prefix)M.\(m.id).day"
+                        wanted[id] = (fire, request(id: id, title: "今天：\(m.title)", body: "專案「\(p.name)」",
+                                                    fire: fire, category: "TODO_REMINDER", userInfo: info))
+                    }
+                }
+            }
+            if let dl = p.deadline {
+                for d in p.remindDays {
+                    guard let day = cal.date(byAdding: .day, value: -d, to: cal.startOfDay(for: dl)) else { continue }
+                    let fire = at(9, on: day)
+                    guard fire > now else { continue }
+                    let id = "\(prefix)P.\(p.id).\(d)"
+                    wanted[id] = (fire, request(id: id, title: "\(p.name) 的\(p.deadlineLabel)快到了",
+                                                body: "還有 \(d) 天（\(DateText.mdE(dl))）",
+                                                fire: fire, category: "REVIEW_NOTE", userInfo: [:]))
+                }
+            }
+        }
+
         // D、F：筆記
         let notes = (try? context.fetch(FetchDescriptor<Note>())) ?? []
         for n in notes where !n.archived {

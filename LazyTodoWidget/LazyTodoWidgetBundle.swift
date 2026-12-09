@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import WidgetKit
+import AppIntents
 
 // 小工具 target 唯一的 @main。
 @main
@@ -9,6 +10,9 @@ struct LazyTodoWidgetBundle: WidgetBundle {
         TodayWidget()
         LatestNotesWidget()
         QuickAddWidget()
+        if #available(iOS 18.0, *) {
+            QuickAddControl()
+        }
     }
 }
 
@@ -55,7 +59,7 @@ enum WidgetData {
                      title: n.headline.isEmpty ? "（無標題）" : n.headline,
                      drawerName: n.drawer?.name ?? "未分類",
                      colorKey: n.drawer?.colorKey ?? "gray",
-                     icon: n.drawer?.icon ?? "tray",
+                     icon: n.drawer?.icon ?? IconRef.uncategorized,
                      thumb: n.photoFileNames.first)
         }
         return WidgetEntry(date: Date(), noAppGroup: false, todos: open, doneCount: done, notes: Array(notes))
@@ -65,7 +69,7 @@ enum WidgetData {
 struct DataProvider: TimelineProvider {
     func placeholder(in context: Context) -> WidgetEntry {
         WidgetEntry(date: Date(), noAppGroup: false, todos: ["交統計報告", "還朋友錢"], doneCount: 1,
-                    notes: [NoteSnap(id: UUID(), title: "調光技巧", drawerName: "技巧", colorKey: "teal", icon: "wand.and.stars", thumb: nil)])
+                    notes: [NoteSnap(id: UUID(), title: "調光技巧", drawerName: "技巧", colorKey: "teal", icon: "emoji:magic_wand", thumb: nil)])
     }
 
     func getSnapshot(in context: Context, completion: @escaping (WidgetEntry) -> Void) {
@@ -145,7 +149,7 @@ struct NoteMini: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             HStack(spacing: 4) {
-                Image(systemName: note.icon).font(.system(size: 9))
+                IconView(ref: note.icon, size: 14)
                 Text(note.drawerName).font(.system(size: 10, weight: .semibold))
             }
             .foregroundStyle(tint)
@@ -217,5 +221,20 @@ struct QuickAddWidget: Widget {
             .configurationDisplayName("快速輸入")
             .description("一按就打開輸入框")
             .supportedFamilies([.systemSmall])
+    }
+}
+
+// MARK: - 控制中心按鈕（iOS 18）：可以放進控制中心，也能綁到動作按鈕
+
+@available(iOS 18.0, *)
+struct QuickAddControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "QuickAddControl") {
+            ControlWidgetButton(action: OpenURLIntent(URL(string: "lazytodo://quick")!)) {
+                Label("記一筆", systemImage: "square.and.pencil")
+            }
+        }
+        .displayName("記一筆")
+        .description("打開懶人待辦的輸入框")
     }
 }

@@ -11,10 +11,16 @@ struct BlockRow: View {
     var onMove: (Int) -> Void
     var onChangeType: (BlockType) -> Void
     var onRecognize: () -> Void = {}
+    @State private var showIconPicker = false
+    @Environment(\.modelContext) private var context
+    @Query private var allProjects: [Project]
+    @State private var openProject: Project?
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
+            .sheet(isPresented: $showIconPicker) { IconPickerSheet { block.icon = $0 } }
+            .sheet(item: $openProject) { p in NavigationStack { ProjectDetailView(project: p) }.preferredColorScheme(.dark) }
             .contextMenu {
                 Menu("轉成…") {
                     Button("大標題") { onChangeType(.h1) }
@@ -23,6 +29,15 @@ struct BlockRow: View {
                     Button("項目清單") { onChangeType(.bullet) }
                     Button("勾選清單") { onChangeType(.todo) }
                     Button("提示框") { onChangeType(.callout) }
+                }
+                if [.todo, .bullet, .text].contains(block.type), !block.text.isEmpty {
+                    if let pid = block.projectID, let p = allProjects.first(where: { $0.id == pid }) {
+                        Button { openProject = p } label: { Label("打開專案", systemImage: "folder") }
+                    } else {
+                        Button {
+                            openProject = ProjectOps.convert(block: &block, context: context)
+                        } label: { Label("轉成專案", systemImage: "folder.badge.plus") }
+                    }
                 }
                 if block.type == .image {
                     Button(action: onRecognize) { Label("辨識圖片裡的文字", systemImage: "text.viewfinder") }
@@ -61,6 +76,12 @@ struct BlockRow: View {
                 .buttonStyle(.plain)
                 field("待辦", color: block.checked ? Theme.tertiary : .white)
                     .strikethrough(block.checked)
+                if let pid = block.projectID, let proj = allProjects.first(where: { $0.id == pid }) {
+                    Button { openProject = proj } label: {
+                        Image(systemName: "folder.fill").foregroundStyle(Color.purple)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         case .bullet:
             HStack(alignment: .top, spacing: 10) {
@@ -98,7 +119,10 @@ struct BlockRow: View {
             LinkBlockView(block: $block)
         case .subpage:
             HStack(spacing: 10) {
-                Image(systemName: "doc.text").foregroundStyle(Theme.accent)
+                Button { showIconPicker = true } label: {
+                    IconView(ref: block.icon ?? IconRef.emoji("memo"), size: 30)
+                }
+                .buttonStyle(.plain)
                 field("子頁面標題", font: .headline)
                 NavigationLink {
                     SubpageEditor(block: $block)
@@ -120,6 +144,8 @@ struct BlockRow: View {
             }
         case .cameraPlan:
             CameraPlanBlockView(block: $block)
+        case .storyboard:
+            StoryboardBlockView(block: $block)
         case .divider:
             Divider().overlay(Color.white.opacity(0.2)).padding(.vertical, 8)
         case .scene:
@@ -312,6 +338,11 @@ struct ReadOnlyBlocks: View {
         case .cameraPlan:
             if let plan = b.plan {
                 CameraPlanCanvas(plan: .constant(plan))
+            }
+        case .storyboard:
+            ForEach(Array((b.frames ?? []).enumerated()), id: \.offset) { i, f in
+                Text("分鏡 \(i + 1)" + (f.shot.isEmpty ? "" : "（\(f.shot)）") + (f.caption.isEmpty ? "" : "：\(f.caption)"))
+                    .font(.caption).foregroundStyle(Theme.secondary)
             }
         case .table:
             VStack(alignment: .leading, spacing: 2) {

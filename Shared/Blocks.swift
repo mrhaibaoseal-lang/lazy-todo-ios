@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 enum BlockType: String, Codable, CaseIterable {
-    case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image, cameraPlan
+    case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image, cameraPlan, storyboard
     case scene, action, character, dialogue, transition
 }
 
@@ -21,6 +21,9 @@ struct Block: Codable, Identifiable, Equatable {
     var url: String? = nil
     var photo: String? = nil      // 圖片區塊的檔名
     var plan: CameraPlan? = nil   // 機位圖
+    var frames: [StoryFrame]? = nil   // 分鏡格
+    var icon: String? = nil           // 子頁面圖示
+    var projectID: UUID? = nil        // 這一行已經轉成專案
 
     init(_ type: BlockType = .text, text: String = "") {
         self.type = type
@@ -48,6 +51,10 @@ extension Array where Element == Block {
                 return [b.text, b.body].filter { !$0.isEmpty }.joined(separator: "\n")
             case .link:
                 return [b.text, b.url ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+            case .storyboard:
+                return (b.frames ?? []).enumerated().compactMap { i, f in
+                    f.caption.isEmpty ? nil : "分鏡 \(i + 1)：\(f.caption)"
+                }.joined(separator: "\n")
             case .subpage:
                 return [b.text, b.children.plainText].filter { !$0.isEmpty }.joined(separator: "\n")
             default:
@@ -100,37 +107,57 @@ struct NoteTemplate: Identifiable {
     let summary: String
     let drawerNames: [String]      // 在這些抽屜新增時會被推薦
     var isScript = false
+    var isUser = false
     let make: () -> [Block]
 
     static let all: [NoteTemplate] = [
-        NoteTemplate(id: "shoot", name: "拍片企劃", icon: "film", summary: "拍攝日期、器材單、機位、分鏡",
+        NoteTemplate(id: "shoot", name: "拍片企劃", icon: "emoji:clapper", summary: "拍攝日期、器材單、機位、分鏡",
                      drawerNames: ["拍片"]) {
             [Block(.h2, text: "拍攝日期"), Block(.text),
              Block(.h2, text: "器材單"), Block(.todo), Block(.todo), Block(.todo),
              Block(.h2, text: "機位與分鏡"), Block(.text)]
         },
-        NoteTemplate(id: "script", name: "劇本", icon: "text.alignleft", summary: "場景、動作、角色、對白，按 Enter 自動換格式",
+        NoteTemplate(id: "script", name: "劇本", icon: "emoji:memo", summary: "場景、動作、角色、對白，按 Enter 自動換格式",
                      drawerNames: ["拍片"], isScript: true) {
             [Block(.scene)]
         },
-        NoteTemplate(id: "class", name: "課堂筆記", icon: "graduationcap", summary: "科目、日期、重點、考試範圍",
+        NoteTemplate(id: "storyboard", name: "分鏡", icon: "emoji:film_frames", summary: "一格一格畫出來，標鏡頭大小",
+                     drawerNames: ["拍片"]) {
+            var b = Block(.storyboard)
+            b.frames = (0..<3).map { _ in StoryFrame() }
+            return [b]
+        },
+        NoteTemplate(id: "meeting", name: "會議記錄", icon: "emoji:briefcase", summary: "日期與參加者、討論、決議、待辦",
+                     drawerNames: []) {
+            [Block(.h2, text: "日期與參加者"), Block(.text),
+             Block(.h2, text: "討論"), Block(.bullet), Block(.bullet),
+             Block(.h2, text: "決議"), Block(.text),
+             Block(.h2, text: "待辦"), Block(.todo)]
+        },
+        NoteTemplate(id: "exam", name: "考試筆記", icon: "emoji:pencil", summary: "範圍、重點、待複習",
+                     drawerNames: ["期限"]) {
+            [Block(.h2, text: "考試範圍"), Block(.text),
+             Block(.h2, text: "重點"), Block(.bullet), Block(.bullet),
+             Block(.h2, text: "待複習"), Block(.todo), Block(.todo)]
+        },
+        NoteTemplate(id: "class", name: "課堂筆記", icon: "emoji:books", summary: "科目、日期、重點、考試範圍",
                      drawerNames: ["期限"]) {
             [Block(.h2, text: "科目"), Block(.text),
              Block(.h2, text: "日期"), Block(.text),
              Block(.h2, text: "重點"), Block(.bullet), Block(.bullet),
              Block(.h2, text: "考試範圍"), Block(.text)]
         },
-        NoteTemplate(id: "idea", name: "點子整理", icon: "lightbulb", summary: "一句話、為什麼、下一步",
+        NoteTemplate(id: "idea", name: "點子整理", icon: "emoji:light_bulb", summary: "一句話、為什麼、下一步",
                      drawerNames: ["靈感", "技巧", "草稿"]) {
             [Block(.h2, text: "一句話"), Block(.text),
              Block(.h2, text: "為什麼"), Block(.text),
              Block(.h2, text: "下一步"), Block(.todo)]
         },
-        NoteTemplate(id: "list", name: "清單", icon: "checklist", summary: "圓形勾選，附進度",
+        NoteTemplate(id: "list", name: "清單", icon: "emoji:shopping_bags", summary: "圓形勾選，附進度",
                      drawerNames: ["要買", "想去想吃"]) {
             [Block(.todo), Block(.todo), Block(.todo)]
         },
-        NoteTemplate(id: "blank", name: "空白", icon: "square.and.pencil", summary: "直接開始寫",
+        NoteTemplate(id: "blank", name: "空白", icon: "emoji:bookmark_tabs", summary: "直接開始寫",
                      drawerNames: []) {
             [Block(.text)]
         },
@@ -147,6 +174,7 @@ struct PlanItem: Codable, Identifiable, Equatable {
     var y: Double
     var rotation: Double = 0  // 度
     var label: String = ""
+    var icon: String? = nil   // 自訂道具的圖示（kind == custom）
 }
 
 struct PlanStroke: Codable, Equatable {
@@ -157,4 +185,29 @@ struct PlanStroke: Codable, Equatable {
 struct CameraPlan: Codable, Equatable {
     var items: [PlanItem] = []
     var strokes: [PlanStroke] = []
+}
+
+/// 分鏡格：每格一張草圖（用機位圖畫板畫）＋說明＋鏡頭大小。
+struct StoryFrame: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var plan = CameraPlan()
+    var caption = ""
+    var shot = ""
+}
+
+enum ShotSize {
+    static let all = ["大遠景", "遠景", "全景", "中景", "近景", "特寫", "大特寫"]
+}
+
+extension NoteTemplate {
+    /// 依 id 找範本：內建的，或使用者自己存的（id 以 u- 開頭）。
+    static func resolve(_ id: String?, user: [UserTemplate]) -> NoteTemplate? {
+        guard let id else { return nil }
+        if let t = all.first(where: { $0.id == id }) { return t }
+        guard id.hasPrefix("u-"), let u = user.first(where: { "u-\($0.id.uuidString)" == id }) else { return nil }
+        return NoteTemplate(id: id, name: u.name, icon: u.icon, summary: u.summary,
+                            drawerNames: u.drawerName.map { [$0] } ?? [], isScript: u.isScript, isUser: true) {
+            u.blocks.map { $0.fresh() }
+        }
+    }
 }
