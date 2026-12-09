@@ -58,7 +58,7 @@
 - 技術：WinUI 3＋C#（`windows/`，CI windows-latest 打包免安裝 zip）；同步用 Cloudflare Workers＋D1＋R2（`cloud/`），私人同步金鑰；FlareStore 沒有 CloudKit。
 - 下一步：階段 0 雲端＋階段 1 iPhone 同步（同步引擎與衝突處理，建議 Opus）；使用者要先在 Cloudflare 建 API Token 放進 repo Secrets。
 - 之後階段 2～5 介面開發建議 Sonnet。
-- Cloudflare 現況（2026-12-10）：帳號 ID `b5d8dcd4146ccc7948a310d4b87bfc18`（使用者已有其他 Workers）；已建 D1 `lazytodo`（id `98ad0b22-5621-4a15-bfdc-5be97a886141`）。R2 尚未開通（要使用者自己綁付款方式），bucket 預定名 `lazytodo-files`。
+- Cloudflare 現況（2026-12-10）：帳號 ID `b5d8dcd4146ccc7948a310d4b87bfc18`（使用者已有其他 Workers）；已建 D1 `lazytodo`（id `98ad0b22-5621-4a15-bfdc-5be97a886141`）。R2 已開通，bucket `lazytodo-files`（不公開）已建；預算提醒 1 美元＋預設 10 美元，寄使用者 email。
 - 部署方式改成 Cloudflare Workers Builds（Cloudflare 連 GitHub repo，root `cloud/`，push 自動部署），**不用 API Token、不用 GitHub Secrets**；GitHub 授權那一步要使用者自己按。同步金鑰改為第一台裝置呼叫 `/setup` 時由 Worker 產生（D1 存雜湊），手機以 QR code 給電腦，不需要手動設 Worker secret。
 
 ## 下一階段（建議順序）
