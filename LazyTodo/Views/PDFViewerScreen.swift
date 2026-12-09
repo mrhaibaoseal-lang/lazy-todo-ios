@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import PDFKit
+import UniformTypeIdentifiers
 
 /// PDFKit 的檢視器：翻頁、縮放、選字。
 struct PDFKitView: UIViewRepresentable {
@@ -27,7 +28,7 @@ enum PDFImport {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             var coordErr: NSError?
             var data: Data?
-            NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordErr) { u in
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordErr) { u in
                 data = try? Data(contentsOf: u)
             }
             if data == nil { data = try? Data(contentsOf: url) }
@@ -50,24 +51,43 @@ enum PDFImport {
         return .success(note)
     }
 
-    /// 處理 fileImporter 的結果：回傳最後一個成功的筆記與錯誤訊息。
+    /// 匯入選到的檔案：回傳最後一個成功的筆記與錯誤訊息。
     @MainActor
-    static func handle(_ result: Result<[URL], Error>, project: Project? = nil, context: ModelContext) async -> (note: Note?, error: String?) {
-        switch result {
-        case .failure(let e):
-            return (nil, "選擇檔案失敗：\(e.localizedDescription)")
-        case .success(let urls):
-            if urls.isEmpty { return (nil, "沒有選到檔案。") }
-            var last: Note?
-            var errors: [String] = []
-            for u in urls {
-                switch await importFile(u, project: project, context: context) {
-                case .success(let n): last = n
-                case .failure(let e): errors.append(e.message)
-                }
+    static func handle(_ urls: [URL], project: Project? = nil, context: ModelContext) async -> (note: Note?, error: String?) {
+        if urls.isEmpty { return (nil, "沒有選到檔案。") }
+        var last: Note?
+        var errors: [String] = []
+        for u in urls {
+            switch await importFile(u, project: project, context: context) {
+            case .success(let n): last = n
+            case .failure(let e): errors.append(e.message)
             }
-            return (last, errors.isEmpty ? nil : errors.joined(separator: "\n"))
         }
+        return (last, errors.isEmpty ? nil : errors.joined(separator: "\n"))
+    }
+}
+
+/// 檔案選擇器：asCopy 讓系統先把檔案（含 Drive／iCloud 還沒下載的）複製成本機檔再交給我們，
+/// 比 SwiftUI 的 fileImporter 穩，不用處理存取權。
+struct PDFPicker: UIViewControllerRepresentable {
+    var onPick: ([URL]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onPick) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let p = UIDocumentPickerViewController(forOpeningContentTypes: [.pdf], asCopy: true)
+        p.allowsMultipleSelection = true
+        p.delegate = context.coordinator
+        return p
+    }
+
+    func updateUIViewController(_ vc: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPick: ([URL]) -> Void
+        init(_ onPick: @escaping ([URL]) -> Void) { self.onPick = onPick }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { onPick(urls) }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { onPick([]) }
     }
 }
 

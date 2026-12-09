@@ -76,21 +76,24 @@ struct NotesView: View {
                 }
             }
         }
-        .fileImporter(isPresented: $showPDFImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
-            importing = true
-            Task {
-                let r = await PDFImport.handle(result, context: context)
-                importing = false
-                importError = r.error
-                if r.note != nil {
-                    mode = .card
-                    filterDrawerID = nil
-                    filterSource = nil
-                }
-                // 等檔案選擇器完全收起來再開，不然 sheet 會被吃掉
-                if let n = r.note, r.error == nil {
-                    try? await Task.sleep(nanoseconds: 700_000_000)
-                    detailNote = n
+        .sheet(isPresented: $showPDFImporter) {
+            PDFPicker { urls in
+                showPDFImporter = false
+                guard !urls.isEmpty else { return }
+                importing = true
+                Task {
+                    let r = await PDFImport.handle(urls, context: context)
+                    importing = false
+                    importError = r.error
+                    if r.note != nil {
+                        mode = .card
+                        filterDrawerID = nil
+                        filterSource = nil
+                    }
+                    if let n = r.note, r.error == nil {
+                        try? await Task.sleep(nanoseconds: 700_000_000)
+                        detailNote = n
+                    }
                 }
             }
         }
