@@ -8,7 +8,7 @@
 //
 // token 只在 /setup 產生一次並顯示給使用者，D1 只存 SHA-256 雜湊；repo 裡沒有任何 token。
 
-export const VERSION = "1.0.0";
+export const VERSION = "1.1.0";
 export const LIMITS = {
   title: 200,
   body: 20000,
@@ -16,6 +16,7 @@ export const LIMITS = {
   pending: 500,
   snapshotBytes: 1536 * 1024,
   keepAckedDays: 30,
+  dedupMinutes: 10,
 };
 
 const SCHEMA = [
@@ -33,10 +34,20 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS muse_snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
 
+// 1.1 新增的欄位：fingerprint（防重送）、result（App 套用結果）。舊資料庫用 ALTER 補，已經有就會失敗，忽略即可。
+const MIGRATIONS = [
+  `ALTER TABLE muse_inbox ADD COLUMN fingerprint TEXT`,
+  `ALTER TABLE muse_inbox ADD COLUMN result TEXT`,
+];
+
 let schemaReady = false;
 export async function ensureSchema(db) {
   if (schemaReady) return;
   for (const sql of SCHEMA) await db.prepare(sql).run();
+  for (const sql of MIGRATIONS) {
+    try { await db.prepare(sql).run(); } catch { /* 欄位已經存在 */ }
+  }
+  await db.prepare(`CREATE INDEX IF NOT EXISTS muse_inbox_fp ON muse_inbox (fingerprint, created_at)`).run();
   schemaReady = true;
 }
 export function resetSchemaFlagForTests() { schemaReady = false; }
@@ -114,7 +125,47 @@ export const ACTIONS = {
   milestone_done: "里程碑打勾",
   milestone_edit: "修改里程碑",
   milestone_delete: "刪除里程碑",
+  expense_edit: "修改花費",
+  expense_delete: "刪除花費",
+  gear_edit: "修改器材",
 };
+
+/** 每種動作的對象在快照的哪裡（送出時先檢查 id 存不存在）。 */
+const ACTION_TARGET = {
+  todo: "待辦", note: "筆記", project: "專案", milestone: "里程碑", expense: "花費", gear: "器材",
+};
+function actionTarget(action) {
+  return action.split("_")[0];
+}
+
+/** 從快照收集各種 id。 */
+export function snapshotIds(snap) {
+  const ids = { todo: new Set(), note: new Set(), project: new Set(), milestone: new Set(), expense: new Set(), gear: new Set() };
+  if (!snap || typeof snap !== "object") return ids;
+  const arr = (k) => (Array.isArray(snap[k]) ? snap[k] : []);
+  for (const t of [...arr("todos"), ...arr("doneTodos")]) if (t?.id) ids.todo.add(String(t.id));
+  for (const n of [...arr("notes"), ...arr("archivedNotes")]) if (n?.id) ids.note.add(String(n.id));
+  for (const p of arr("projects")) {
+    if (p?.id) ids.project.add(String(p.id));
+    for (const m of Array.isArray(p?.milestones) ? p.milestones : []) if (m?.id) ids.milestone.add(String(m.id));
+  }
+  for (const u of arr("upcoming")) {
+    if (u?.type === "todo" && u.id) ids.todo.add(String(u.id));
+    if (u?.type === "milestone" && u.id) ids.milestone.add(String(u.id));
+  }
+  for (const e of arr("expenses")) if (e?.id) ids.expense.add(String(e.id));
+  for (const g of arr("gear")) if (g?.id) ids.gear.add(String(g.id));
+  return ids;
+}
+
+/** 動作的 id 在快照裡找不到就回錯誤訊息（沒有快照就不檢查）。 */
+export function checkActionTarget(action, id, ids) {
+  if (!ids) return null;
+  const t = actionTarget(action);
+  const set = ids[t];
+  if (!set || set.has(String(id))) return null;
+  return `快照裡沒有這個${ACTION_TARGET[t] || ""} id（${id}），可能打錯、已經刪掉，或快照太舊。請先 lazytodo_read_snapshot 再試`;
+}
 
 /** 日期只收 YYYY-MM-DD 或 YYYY-MM-DDTHH:mm（台灣時間的牆上時間，不帶時區）。 */
 export function normalizeDue(due) {
@@ -172,6 +223,7 @@ export function validateInboxItem(args) {
       put("template", str(a.template, LIMITS.list));
       put("due", dateField(a, "due", errors));
       if (a.pinned === true) p.pinned = true;
+      if (a.makeTodo === false) p.makeTodo = false;
       if (kind === "checklist" && !p.items && !body) errors.push("checklist 要有 items");
       break;
     case "project": {
@@ -263,6 +315,41 @@ export function validateAction(args) {
       dateClearable("start");
       dateClearable("deadline");
       bool("finished");
+      if (a.classSlots === "") p.classSlots = "";
+      else if (a.classSlots != null) {
+        const v = String(a.classSlots).trim();
+        if (!/^[1-7]\s+\d{1,2}:\d{2}-\d{1,2}:\d{2}(\s*;\s*[1-7]\s+\d{1,2}:\d{2}-\d{1,2}:\d{2})*$/.test(v))
+          errors.push("classSlots 格式：「1 09:10-12:00;3 13:10-15:00」（1＝週一…7＝週日）");
+        else p.classSlots = v.split(/\s*;\s*/).join(";");
+      }
+      if (a.geminiURL === "") p.geminiURL = "";
+      else if (a.geminiURL != null) {
+        const u = String(a.geminiURL).trim();
+        if (!/^https:\/\//.test(u) || u.length > 500) errors.push("geminiURL 要是 https:// 開頭的網址");
+        else p.geminiURL = u;
+      }
+      dateClearable("termStart");
+      break;
+    case "expense_edit": {
+      put("title", str(a.title, LIMITS.title));
+      if (a.amount != null) {
+        const amount = Number(a.amount);
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) errors.push("amount 要是正的數字（新台幣元）");
+        else p.amount = Math.round(amount);
+      }
+      put("date", dateField(a, "date", errors));
+      put("category", ["food", "transport", "gearRent", "props", "venue", "print", "living", "other"].includes(a.category) ? a.category : null);
+      clearable("project", LIMITS.title);
+      clearable("body", 2000);
+      break;
+    }
+    case "gear_edit":
+      put("title", str(a.title, LIMITS.title));
+      put("group", str(a.group, 20));
+      put("ownership", ["own", "borrow", "rent"].includes(a.ownership) ? a.ownership : null);
+      clearable("lender", LIMITS.list);
+      if (Number.isFinite(Number(a.rentPerDay)) && a.rentPerDay !== null && a.rentPerDay !== "" && Number(a.rentPerDay) >= 0) p.rentPerDay = Math.round(Number(a.rentPerDay));
+      if (Number.isFinite(Number(a.deposit)) && a.deposit !== null && a.deposit !== "" && Number(a.deposit) >= 0) p.deposit = Math.round(Number(a.deposit));
       break;
     case "project_add_milestones": {
       const out = [];
@@ -289,34 +376,82 @@ export function validateAction(args) {
   return { item: p };
 }
 
+/** 同樣內容在 dedupMinutes 分鐘內送過（不管 App 收走了沒）就回那一筆的 id。 */
+async function findDuplicate(db, fingerprint, now) {
+  const row = await db
+    .prepare("SELECT id FROM muse_inbox WHERE fingerprint = ? AND created_at > ? ORDER BY created_at DESC LIMIT 1")
+    .bind(fingerprint, now - LIMITS.dedupMinutes * 60000)
+    .first();
+  return row ? row.id : null;
+}
+
+async function insertInbox(db, kind, title, payload, source) {
+  const now = Date.now();
+  const payloadText = JSON.stringify(payload);
+  const fingerprint = await sha256(`${kind}\n${title}\n${payloadText}`);
+  const dup = await findDuplicate(db, fingerprint, now);
+  if (dup) return { duplicate: dup };
+  const pending = await db.prepare("SELECT COUNT(*) AS n FROM muse_inbox WHERE acked_at IS NULL").first();
+  if ((pending?.n ?? 0) >= LIMITS.pending) return { error: `收件匣已經有 ${LIMITS.pending} 筆沒被 App 收走，請先打開 LazyTodo` };
+  const id = crypto.randomUUID();
+  await db
+    .prepare("INSERT INTO muse_inbox (id, kind, title, payload, source, created_at, fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, kind, title, payloadText, source, now, fingerprint)
+    .run();
+  return { id, createdAt: now };
+}
+
 async function addInbox(db, args, source = "muse") {
   const v = validateInboxItem(args);
   if (v.error) return v;
-  const pending = await db.prepare("SELECT COUNT(*) AS n FROM muse_inbox WHERE acked_at IS NULL").first();
-  if ((pending?.n ?? 0) >= LIMITS.pending) return { error: `收件匣已經有 ${LIMITS.pending} 筆沒被 App 收走，請先打開 LazyTodo` };
-  const id = crypto.randomUUID();
-  const now = Date.now();
   const { kind, title, ...rest } = v.item;
-  await db
-    .prepare("INSERT INTO muse_inbox (id, kind, title, payload, source, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(id, kind, title, JSON.stringify(rest), source, now)
-    .run();
-  return { item: { id, kind, title, ...rest, source, createdAt: now } };
+  const r = await insertInbox(db, kind, title, rest, source);
+  if (r.error || r.duplicate) return { ...r, item: { kind, title } };
+  return { item: { id: r.id, kind, title, ...rest, source, createdAt: r.createdAt } };
 }
 
-async function addAction(db, args) {
+async function addAction(db, args, ids = null) {
   const v = validateAction(args);
   if (v.error) return v;
-  const pending = await db.prepare("SELECT COUNT(*) AS n FROM muse_inbox WHERE acked_at IS NULL").first();
-  if ((pending?.n ?? 0) >= LIMITS.pending) return { error: `收件匣已經有 ${LIMITS.pending} 筆沒被 App 收走，請先打開 LazyTodo` };
-  const id = crypto.randomUUID();
-  const now = Date.now();
+  const bad = checkActionTarget(v.item.action, v.item.id, ids);
+  if (bad) return { error: bad };
   const title = ACTIONS[v.item.action];
-  await db
-    .prepare("INSERT INTO muse_inbox (id, kind, title, payload, source, created_at) VALUES (?, 'action', ?, ?, 'muse', ?)")
-    .bind(id, title, JSON.stringify(v.item), now)
-    .run();
-  return { item: { id, kind: "action", title, ...v.item } };
+  const r = await insertInbox(db, "action", title, v.item, "muse");
+  if (r.error || r.duplicate) return { ...r, item: { kind: "action", title } };
+  return { item: { id: r.id, kind: "action", title, ...v.item } };
+}
+
+/** 取消還沒被 App 收走的（收走的就改不了，要用 lazytodo_change）。 */
+async function cancelInbox(db, ids) {
+  const cancelled = [], tooLate = [], unknown = [];
+  for (const id of ids) {
+    const row = await db.prepare("SELECT acked_at FROM muse_inbox WHERE id = ?").bind(id).first();
+    if (!row) { unknown.push(id); continue; }
+    if (row.acked_at != null) { tooLate.push(id); continue; }
+    const r = await db.prepare("DELETE FROM muse_inbox WHERE id = ? AND acked_at IS NULL").bind(id).run();
+    if ((r.meta?.changes ?? 0) > 0) cancelled.push(id); else tooLate.push(id);
+  }
+  return { cancelled, tooLate, unknown };
+}
+
+/** 最近 24 小時 App 已經套用的，和每一筆的結果。 */
+async function recentResults(db) {
+  const { results } = await db
+    .prepare("SELECT id, kind, title, payload, acked_at, result FROM muse_inbox WHERE acked_at IS NOT NULL AND acked_at > ? ORDER BY acked_at DESC LIMIT 100")
+    .bind(Date.now() - 86400000)
+    .all();
+  return (results || []).map((r) => {
+    let res = null;
+    try { res = r.result ? JSON.parse(r.result) : null; } catch {}
+    let target;
+    if (r.kind === "action") { try { target = JSON.parse(r.payload || "{}").id; } catch {} }
+    return {
+      id: r.id, kind: r.kind, title: r.title, ...(target ? { targetId: target } : {}),
+      appliedAt: new Date(r.acked_at).toISOString(),
+      status: res?.status ?? "ok",
+      ...(res?.detail ? { detail: res.detail } : {}),
+    };
+  });
 }
 
 async function pendingInbox(db) {
@@ -400,10 +535,15 @@ async function handleApi(request, env, path) {
     let body;
     try { body = await request.json(); } catch { return json({ error: "bad json" }, 400); }
     const ids = Array.isArray(body?.ids) ? body.ids.filter((x) => typeof x === "string").slice(0, 500) : [];
+    const results = body?.results && typeof body.results === "object" ? body.results : {};
     const now = Date.now();
     let acked = 0;
     for (const id of ids) {
-      const r = await db.prepare("UPDATE muse_inbox SET acked_at = ? WHERE id = ? AND acked_at IS NULL").bind(now, id).run();
+      const res = results[id];
+      const resText = res && typeof res.status === "string"
+        ? JSON.stringify({ status: String(res.status).slice(0, 20), ...(res.detail ? { detail: String(res.detail).slice(0, 300) } : {}) })
+        : null;
+      const r = await db.prepare("UPDATE muse_inbox SET acked_at = ?, result = ? WHERE id = ? AND acked_at IS NULL").bind(now, resText, id).run();
       acked += r.meta?.changes ?? 0;
     }
     // 順便清掉 30 天前已收走的
@@ -454,7 +594,8 @@ const ITEM_SCHEMA = {
     due: { type: "string", description: "日期 YYYY-MM-DD 或 YYYY-MM-DDTHH:mm（台灣時間，不帶時區）。todo 的到期日；note 有日期會自動多建一件待辦。" },
     list: { type: "string", description: "todo：待辦清單名稱，例如 學校／拍片／生活／要買。找不到就自動新建。" },
     drawer: { type: "string", description: "note／checklist／template：放哪個抽屜（例如 拍片、技巧、想去、要買）。省略就讓 App 自動猜。" },
-    project: { type: "string", description: "掛到哪個專案底下（名稱，也可以寫 projectName）。找不到就忽略。" },
+    project: { type: "string", description: "掛到哪個專案底下（名稱，也可以寫 projectName）。要寫完整名稱；找不到或有好幾個相近的就不掛（lazytodo_inbox_status 會說明）。" },
+    makeTodo: { type: "boolean", description: "note／checklist 帶 due 時要不要另外建一件同名待辦，預設 true；false＝只在筆記記日期" },
     gearKit: { type: "string", description: "project：從哪個器材套組產生器材單（名稱，見快照 gearKits）" },
     budget: { type: "number", description: "project 預算（新台幣元）" },
     items: { type: "array", items: { type: "string" }, description: "checklist 的每一行（也可用在 note／template，會變成勾選行）。購物可寫「牛奶 65」帶價錢。" },
@@ -494,9 +635,9 @@ const ACTION_SCHEMA = {
   type: "object",
   properties: {
     action: { type: "string", enum: Object.keys(ACTIONS), description: Object.entries(ACTIONS).map(([k, v]) => `${k}=${v}`).join("；") },
-    id: { type: "string", description: "要改的待辦／筆記／專案／里程碑 id（從 lazytodo_read_snapshot 拿）" },
+    id: { type: "string", description: "要改的待辦／筆記／專案／里程碑／花費／器材 id（從 lazytodo_read_snapshot 拿，快照裡沒有的 id 會被拒絕）" },
     title: { type: "string", description: "新標題" },
-    body: { type: "string", description: "todo_edit：新備註；note_append：要加在最後的內容（簡單 Markdown）；note_edit：整篇換成這個內容" },
+    body: { type: "string", description: "todo_edit：新備註；expense_edit：備註；note_append：要加在最後的內容（簡單 Markdown）；note_edit：整篇換成這個內容" },
     items: { type: "array", items: { type: "string" }, description: "note_append：加幾行勾選" },
     due: { type: "string", description: "新日期 YYYY-MM-DD 或 YYYY-MM-DDTHH:mm；空字串＝拿掉日期" },
     date: { type: "string", description: "milestone_edit 新日期" },
@@ -517,6 +658,16 @@ const ACTION_SCHEMA = {
       type: "array",
       items: { type: "object", properties: { title: { type: "string" }, date: { type: "string" }, tentative: { type: "boolean" } }, required: ["title", "date"] },
     },
+    classSlots: { type: "string", description: "project_edit（課程）：上課時段「1 09:10-12:00;3 13:10-15:00」，1＝週一…7＝週日；空字串＝清掉" },
+    geminiURL: { type: "string", description: "project_edit（課程）：這門課的 Gemini 筆記本網址" },
+    termStart: { type: "string", description: "project_edit（課程）：學期第 1 週的日期 YYYY-MM-DD" },
+    amount: { type: "number", description: "expense_edit 新金額（新台幣元）" },
+    category: { type: "string", enum: ["food", "transport", "gearRent", "props", "venue", "print", "living", "other"], description: "expense_edit 分類" },
+    group: { type: "string", description: "gear_edit 分組" },
+    ownership: { type: "string", enum: ["own", "borrow", "rent"], description: "gear_edit：自己的／通常借／通常租" },
+    lender: { type: "string", description: "gear_edit 預設跟誰借、哪家租" },
+    rentPerDay: { type: "number", description: "gear_edit 每日租金" },
+    deposit: { type: "number", description: "gear_edit 押金" },
   },
   required: ["action", "id"],
 };
@@ -529,6 +680,7 @@ export const TOOLS = [
       "Write things into the user's LazyTodo iPhone app: todos, notes, checklists, projects with schedules, expenses, note templates. " +
       "Covers school, filmmaking/photography, and everyday life. Pass one or more items (max 50). Items wait in an inbox and are imported " +
       "the next time the user opens the app. Call lazytodo_read_snapshot first if you need existing list/drawer/project names. " +
+      "Re-sending the same item within 10 minutes is ignored (safe to retry). The reply lists inbox ids, usable with lazytodo_cancel before the app imports them. " +
       "Write in Traditional Chinese unless the user says otherwise.",
     inputSchema: {
       type: "object",
@@ -541,8 +693,10 @@ export const TOOLS = [
     title: "修改 LazyTodo 裡已有的東西",
     description:
       "Change existing things in LazyTodo: complete/reopen/edit/delete todos, append to or edit/move/pin/archive/delete notes " +
-      "(deleted notes go to Recently Deleted for 30 days), edit projects, add/edit/check/delete schedule milestones. " +
-      "Get ids from lazytodo_read_snapshot first. Pass 1-50 actions. Applied the next time the user opens the app. " +
+      "(deleted notes go to Recently Deleted for 30 days; archived notes are in archivedNotes), edit projects and course settings (class times, Gemini notebook, term start), " +
+      "add/edit/check/delete schedule milestones, edit/delete expenses, edit gear. " +
+      "Get ids from lazytodo_read_snapshot first; ids not in the snapshot are rejected right away. Pass 1-50 actions. Applied the next time the user opens the app; " +
+      "check lazytodo_inbox_status afterwards for per-item results. The same action sent twice within 10 minutes is ignored. " +
       "Before deleting, make sure the user really asked for it.",
     inputSchema: {
       type: "object",
@@ -579,8 +733,20 @@ export const TOOLS = [
   {
     name: "lazytodo_inbox_status",
     title: "收件匣狀態",
-    description: "List items already sent with lazytodo_add that the app has not imported yet.",
+    description:
+      "List items sent with lazytodo_add / lazytodo_change that the app has not imported yet (pending), and what the app did with items " +
+      "imported in the last 24 hours (recent: status ok／notFound／duplicate／invalid／unsupported, and detail such as which list/drawer/project it went into).",
     inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "lazytodo_cancel",
+    title: "取消還沒匯入的",
+    description: "Cancel items in the inbox that the app has not imported yet (ids from lazytodo_add / lazytodo_change replies or lazytodo_inbox_status). Already-imported items cannot be cancelled; use lazytodo_change instead.",
+    inputSchema: {
+      type: "object",
+      properties: { ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50 } },
+      required: ["ids"],
+    },
   },
 ];
 
@@ -644,13 +810,13 @@ function toolText(text, isError = false) { return { content: [{ type: "text", te
 export function filterSnapshot(snap, section = "all", query = "") {
   if (!snap || typeof snap !== "object") return snap;
   const q = String(query || "").trim().toLowerCase();
-  const all = ["upcoming", "todos", "doneTodos", "notes", "projects", "expenses", "gear"];
+  const all = ["upcoming", "todos", "doneTodos", "notes", "archivedNotes", "projects", "expenses", "gear"];
   const out = { generatedAt: snap.generatedAt ?? null };
   if (!section || section === "all" || section === "names") {
     for (const k of ["today", "lists", "drawers", "templates", "gearKits", "projectNames", "courses", "monthSpent", "monthBudget", "monthRemaining"])
       if (snap[k] !== undefined) out[k] = snap[k];
   }
-  const keys = section === "names" ? [] : section === "todos" ? ["todos", "doneTodos"] : section && section !== "all" ? [section] : all;
+  const keys = section === "names" ? [] : section === "todos" ? ["todos", "doneTodos"] : section === "notes" ? ["notes", "archivedNotes"] : section && section !== "all" ? [section] : all;
   for (const k of keys) {
     if (!Array.isArray(snap[k])) continue;
     let arr = snap[k];
@@ -666,31 +832,37 @@ async function callTool(db, name, args) {
     if (!items.length) return toolText("items 是空的", true);
     if (items.length > 50) return toolText("一次最多 50 筆", true);
     const names = { todo: "待辦", note: "筆記", checklist: "清單", project: "專案", expense: "花費", template: "範本", gear: "器材", todolist: "待辦清單", drawer: "抽屜" };
-    const ok = [], bad = [];
+    const ok = [], bad = [], dup = [];
     for (const [i, it] of items.entries()) {
       const r = await addInbox(db, it);
       if (r.error) bad.push(`第 ${i + 1} 筆：${r.error}`);
-      else ok.push(`${names[r.item.kind]}「${r.item.title}」`);
+      else if (r.duplicate) dup.push(`${names[r.item.kind]}「${r.item.title}」(id ${r.duplicate})`);
+      else ok.push(`${names[r.item.kind]}「${r.item.title}」(id ${r.item.id})`);
     }
     const lines = [];
     if (ok.length) lines.push(`已放進 LazyTodo 收件匣 ${ok.length} 筆：${ok.join("、")}。使用者下次打開 App 就會匯入。`);
+    if (dup.length) lines.push(`${dup.length} 筆 ${LIMITS.dedupMinutes} 分鐘內已經送過一樣的，沒有重複放：${dup.join("、")}`);
     if (bad.length) lines.push(`沒放進去 ${bad.length} 筆：${bad.join("；")}`);
-    return toolText(lines.join("\n"), ok.length === 0);
+    return toolText(lines.join("\n"), ok.length === 0 && dup.length === 0);
   }
   if (name === "lazytodo_change") {
     const actions = Array.isArray(args?.actions) ? args.actions : args?.action ? [args] : [];
     if (!actions.length) return toolText("actions 是空的", true);
     if (actions.length > 50) return toolText("一次最多 50 個動作", true);
-    const ok = [], bad = [];
+    const snap = await readSnapshot(db);
+    const ids = snap ? snapshotIds(snap.snapshot) : null;
+    const ok = [], bad = [], dup = [];
     for (const [i, a] of actions.entries()) {
-      const r = await addAction(db, a);
+      const r = await addAction(db, a, ids);
       if (r.error) bad.push(`第 ${i + 1} 個：${r.error}`);
-      else ok.push(r.item.title);
+      else if (r.duplicate) dup.push(`${r.item.title}(id ${r.duplicate})`);
+      else ok.push(`${r.item.title}(id ${r.item.id})`);
     }
     const lines = [];
-    if (ok.length) lines.push(`已排進 LazyTodo 收件匣 ${ok.length} 個動作：${ok.join("、")}。使用者下次打開 App 就會套用（找不到 id 的會略過）。`);
+    if (ok.length) lines.push(`已排進 LazyTodo 收件匣 ${ok.length} 個動作：${ok.join("、")}。使用者下次打開 App 就會套用，之後可用 lazytodo_inbox_status 看每一筆的結果。`);
+    if (dup.length) lines.push(`${dup.length} 個 ${LIMITS.dedupMinutes} 分鐘內已經送過一樣的，沒有重複排：${dup.join("、")}`);
     if (bad.length) lines.push(`沒排進去 ${bad.length} 個：${bad.join("；")}`);
-    return toolText(lines.join("\n"), ok.length === 0);
+    return toolText(lines.join("\n"), ok.length === 0 && dup.length === 0);
   }
   if (name === "lazytodo_read_snapshot") {
     const s = await readSnapshot(db);
@@ -705,8 +877,23 @@ async function callTool(db, name, args) {
   }
   if (name === "lazytodo_inbox_status") {
     const items = await pendingInbox(db);
-    if (!items.length) return toolText("收件匣是空的，全部都已經被 App 收走了。");
-    return toolText(JSON.stringify({ pending: items.length, items }));
+    const recent = await recentResults(db);
+    return toolText(JSON.stringify({
+      pending: items.length,
+      items,
+      recent,
+      note: items.length ? "pending 的還沒被 App 收走，使用者打開 App 才會套用；可以用 lazytodo_cancel 取消。" : "收件匣是空的，全部都已經被 App 收走了。",
+    }));
+  }
+  if (name === "lazytodo_cancel") {
+    const ids = Array.isArray(args?.ids) ? args.ids.filter((x) => typeof x === "string").slice(0, 50) : [];
+    if (!ids.length) return toolText("ids 是空的", true);
+    const r = await cancelInbox(db, ids);
+    const lines = [];
+    if (r.cancelled.length) lines.push(`已取消 ${r.cancelled.length} 筆。`);
+    if (r.tooLate.length) lines.push(`${r.tooLate.length} 筆已經被 App 收走，取消不了（要改請用 lazytodo_change）：${r.tooLate.join("、")}`);
+    if (r.unknown.length) lines.push(`${r.unknown.length} 筆找不到這個收件匣 id：${r.unknown.join("、")}`);
+    return toolText(lines.join("\n"), r.cancelled.length === 0);
   }
   return toolText(`沒有這個工具：${name}`, true);
 }
@@ -727,7 +914,8 @@ async function handleRpc(db, msg) {
           "LazyTodo 是使用者 iPhone 上的待辦／筆記 App（學校、拍片攝影、生活都用它）。" +
           "新增用 lazytodo_add（待辦、筆記、清單、專案＋日期表、花費、範本、器材、清單、抽屜，可一次多筆）；" +
           "改已有的東西（完成、改日期、搬清單、加內容、刪除…）先用 lazytodo_read_snapshot 找 id，再用 lazytodo_change。" +
-          "所有寫入都在使用者下次打開 App 時才生效。",
+          "所有寫入都在使用者下次打開 App 時才生效；10 分鐘內重送一樣的內容會被忽略（可以放心重試）。" +
+          "送出後可用 lazytodo_inbox_status 看每一筆 App 實際怎麼處理（放到哪個清單／專案、找不到 id…），還沒匯入的可用 lazytodo_cancel 取消。",
       });
     }
     case "ping":

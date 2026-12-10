@@ -44,6 +44,17 @@ struct MuseSnapshot: Codable {
         var budget: Int?
         var spent: Int?
         var course: String?
+        // 課程專案才有：上課時段（「1 09:10-12:00;3 13:10-15:00」，1＝週一）、Gemini 筆記本、第 1 週的日期
+        var classSlots: String?
+        var geminiURL: String?
+        var termStart: String?
+    }
+    /// 收起來的筆記（只有標題），Muse 可以用 note_edit archived:false 拿出來。
+    struct ArchivedNote: Codable {
+        var id: String
+        var title: String
+        var drawer: String?
+        var updated: String
     }
     /// 未來 30 天要做／要交的（A2）。type：todo／milestone／deadline／start
     struct UpcomingRow: Codable {
@@ -55,6 +66,7 @@ struct MuseSnapshot: Codable {
         var list: String?
     }
     struct ExpenseInfo: Codable {
+        var id: String
         var title: String
         var amount: Int
         var category: String
@@ -62,6 +74,7 @@ struct MuseSnapshot: Codable {
         var project: String?
     }
     struct GearInfoRow: Codable {
+        var id: String
         var name: String
         var group: String
         var ownership: String
@@ -80,6 +93,7 @@ struct MuseSnapshot: Codable {
     var todos: [Todo]
     var doneTodos: [Todo]
     var notes: [NoteInfo]
+    var archivedNotes: [ArchivedNote]
     var projects: [ProjectInfo]
     var expenses: [ExpenseInfo]
     var monthSpent: Int
@@ -153,6 +167,10 @@ struct MuseSnapshot: Codable {
                                               sortBy: [SortDescriptor(\.updatedAt, order: .reverse)])
         noteFetch.fetchLimit = maxNotes
         let notes = (try? context.fetch(noteFetch)) ?? []
+        var archivedFetch = FetchDescriptor<Note>(predicate: #Predicate { $0.archived },
+                                                  sortBy: [SortDescriptor(\.updatedAt, order: .reverse)])
+        archivedFetch.fetchLimit = 100
+        let archived = (try? context.fetch(archivedFetch)) ?? []
 
         let noteRows: [NoteInfo] = notes.map { n in
                 NoteInfo(id: n.id.uuidString,
@@ -178,15 +196,18 @@ struct MuseSnapshot: Codable {
                             },
                             budget: p.budget,
                             spent: spentByProject[p.id],
-                            course: projectName(p.courseID))
+                            course: projectName(p.courseID),
+                            classSlots: p.kind == .course && !p.classSlots.isEmpty ? p.classSlots : nil,
+                            geminiURL: p.kind == .course ? p.geminiURL : nil,
+                            termStart: p.kind == .course ? p.termStart.map { MuseDate.format($0, hasTime: false) } : nil)
         }
         let expenseRows: [ExpenseInfo] = expenses.prefix(200).map { e in
-                ExpenseInfo(title: e.title, amount: e.amount, category: e.categoryKey,
+                ExpenseInfo(id: e.id.uuidString, title: e.title, amount: e.amount, category: e.categoryKey,
                             date: MuseDate.format(e.date, hasTime: false), project: projectName(e.projectID))
             }
         let todoRows: [Todo] = todos.map { todoRow($0, projectName: projectName) }
         let doneRows: [Todo] = doneTodos.map { todoRow($0, projectName: projectName) }
-        let gearRows: [GearInfoRow] = gear.map { GearInfoRow(name: $0.name, group: $0.group, ownership: $0.defaultOwnership) }
+        let gearRows: [GearInfoRow] = gear.map { GearInfoRow(id: $0.id.uuidString, name: $0.name, group: $0.group, ownership: $0.defaultOwnership) }
 
         let iso = ISO8601DateFormatter()
         return MuseSnapshot(
@@ -203,6 +224,10 @@ struct MuseSnapshot: Codable {
             todos: todoRows,
             doneTodos: doneRows,
             notes: noteRows,
+            archivedNotes: archived.map {
+                ArchivedNote(id: $0.id.uuidString, title: $0.headline, drawer: $0.drawer?.name,
+                             updated: MuseDate.format($0.updatedAt, hasTime: true))
+            },
             projects: projectRows,
             expenses: expenseRows,
             monthSpent: monthSpent,

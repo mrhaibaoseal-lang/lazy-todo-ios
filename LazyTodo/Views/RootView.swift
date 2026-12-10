@@ -39,6 +39,9 @@ struct RootView: View {
                 // Muse 橋接：收件匣拉下來套用＋ack，再上傳唯讀快照（沒連接就什麼都不做）
                 Task { await MuseSync.shared.sync(context: context) }
             }
+            if phase == .background {
+                MuseSync.shared.uploadSnapshotOnLeave(context: context)
+            }
         }
         .task { await MuseSync.shared.sync(context: context) }
         .fullScreenCover(isPresented: $rec.showUI) {
