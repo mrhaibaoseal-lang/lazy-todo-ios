@@ -32,13 +32,20 @@ struct AISettingsSection: View {
         } header: {
             Text("AI")
         } footer: {
-            Text("全部在手機上跑（Apple 本機模型），不用網路、不花錢、不上傳。AI 產生的東西都會先給你確認才存，原文不會被改掉。")
+            Text("本機 AI 全部在手機上跑（Apple 模型），不用網路、不花錢、不上傳。「交給 AI」是把內容複製給 Gemini 等 App，回覆複製回來再幫你拆好。AI 產生的東西都會先給你確認才存，原文不會被改掉。")
         }
         .onAppear { status = LocalAI.status }
     }
 }
 
-/// 之後的功能（提示詞庫等）在這裡加入口。
+/// 提示詞庫（交給 Gemini／Muse／ChatGPT 時用）。
 struct AIExtraLinks: View {
-    var body: some View { EmptyView() }
+    var body: some View {
+        NavigationLink {
+            PromptLibraryView()
+        } label: {
+            Label("提示詞庫（交給 AI 用）", systemImage: "text.quote")
+        }
+        .accessibilityIdentifier("settings.prompts")
+    }
 }

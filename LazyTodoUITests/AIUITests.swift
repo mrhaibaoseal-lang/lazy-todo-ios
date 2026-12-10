@@ -74,4 +74,17 @@ final class AIUITests: XCTestCase {
         XCTAssertTrue(text("可能也是").waitForExistence(timeout: 20), "沒有出現「可能也是・AI 找到」")
         XCTAssertTrue(text(id).waitForExistence(timeout: 10), "AI 找到區沒有那則筆記")
     }
+
+    /// C3：設定 → AI → 提示詞庫，內建提示詞都在。
+    func testPromptLibraryHasBuiltins() {
+        let tab = app.tabBars.buttons["今日"]
+        if tab.waitForExistence(timeout: 10) { tab.tap() }
+        app.buttons["設定"].firstMatch.tap()
+        let link = el("settings.prompts")
+        for _ in 0..<5 where !link.exists { app.swipeUp() }
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "設定頁沒有提示詞庫")
+        link.tap()
+        XCTAssertTrue(text("整理成課堂筆記").waitForExistence(timeout: 10), "內建提示詞沒有出現")
+        XCTAssertTrue(text("劇本拆鏡頭表").exists)
+    }
 }

@@ -37,6 +37,8 @@ struct NoteEditorView: View {
     @State private var showScan = false
     @State private var receiptCard: ReceiptCard?
     @State private var showTidy = false
+    @State private var handoff: HandoffPayload?
+    @State private var pasteBack: PasteBackItem?
     @FocusState private var addLineFocused: Bool
     // 器材單
     @State private var gearFilter: String?
@@ -145,8 +147,23 @@ struct NoteEditorView: View {
             persist()
             try? context.save()
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { checkPasteBack() }
+        }
         .onDisappear { finish() }
         .sheet(item: $shareURL) { ActivityView(items: [$0]) }
+        .sheet(item: $handoff) { HandoffSheet(payload: $0) }
+        .task {
+            // 回來後才打開這則筆記：一樣問要不要貼回
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            checkPasteBack()
+        }
+        .sheet(item: $pasteBack) { item in
+            PasteBackSheet(record: item.record, text: item.text,
+                           existingGear: Set(blocks.filter { $0.type == .gear }.map { $0.text.lowercased() })) { new in
+                blocks.append(contentsOf: new)
+            }
+        }
         .alert("存成範本", isPresented: $savingTemplate) {
             TextField("範本名稱", text: $templateName)
             Button("取消", role: .cancel) {}
@@ -313,6 +330,23 @@ struct NoteEditorView: View {
             if hasGear {
                 GearSummaryCard(lines: blocks.gearLines, filter: $gearFilter,
                                 onLibrary: { showGearLibrary = true }, onKit: { showGearPick = true })
+                // C4：問 AI 要帶什麼（帶入專案類型、拍攝日；地點、人數在半張裡填）
+                Button {
+                    persist()
+                    var p = Handoff.payload(note: note, title: title, blocks: blocks)
+                    p.scope = .project
+                    p.gearMode = true
+                    p.preselect = "gear"
+                    p.content = "已經有的器材：" + blocks.gearLines.map(\.text).filter { !$0.isEmpty }.joined(separator: "、")
+                    p.files = []
+                    handoff = p
+                } label: {
+                    Label("問 AI 要帶什麼", systemImage: "sparkles")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("editor.askGear")
             }
             if isShopping {
                 ListTotalsCard(totals: listTotals, budget: note.project?.budget, budgetSpent: projectSpent,
@@ -388,6 +422,10 @@ struct NoteEditorView: View {
                         persist()
                         shareURL = NoteExport.pdf(note)
                     } label: { Label("分享（PDF，含圖片）", systemImage: "square.and.arrow.up") }
+                    Button {
+                        persist()
+                        handoff = Handoff.payload(note: note, title: title, blocks: blocks)
+                    } label: { Label("交給 AI（Gemini／Muse…）", systemImage: "paperplane") }
                     Button {
                         templateName = title
                         savingTemplate = true
@@ -602,6 +640,14 @@ struct NoteEditorView: View {
         } else {
             blocks.append(b)
         }
+    }
+
+    /// C2：交給 AI 之後回來，剪貼簿有新東西 → 問要不要放回這則。
+    private func checkPasteBack() {
+        guard pasteBack == nil, let r = Handoff.pending(noteID: note.id) else { return }
+        let text = UIPasteboard.general.string ?? ""
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        pasteBack = PasteBackItem(record: r, text: text)
     }
 
     /// 拍收據：文字辨識（＋本機 AI）抓店家、合計、日期、品項，和這張清單比對要不要順便打勾。

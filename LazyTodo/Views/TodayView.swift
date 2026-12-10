@@ -34,6 +34,8 @@ struct TodayView: View {
     @State private var receiptItem: PhotosPickerItem?
     @State private var notePicker = false
     @State private var foregroundBusy = false
+    @State private var aiPaste: HandoffRecord?
+    @State private var pasteBack: PasteBackItem?
     @EnvironmentObject private var router: AppRouter
 
     private static let clipKey = "lazytodo.lastClipCount"
@@ -71,7 +73,7 @@ struct TodayView: View {
                     }
                     if let g = spendGuess { spendChip(g) }
                     inputBar
-                    if clipboardPending { clipboardBanner }
+                    if let r = aiPaste { aiPasteBanner(r) } else if clipboardPending { clipboardBanner }
                     if let toast { toastView(toast) }
                     WeeklyReviewCard()
                     weekStrip
@@ -118,6 +120,13 @@ struct TodayView: View {
                 let r = await ReceiptReader.read(data)
                 toast = nil
                 openReceipt(r.guess, photo: r.photo)
+            }
+        }
+        .sheet(item: $pasteBack) { item in
+            PasteBackSheet(record: item.record, text: item.text,
+                           existingGear: PasteBackTarget.existingGear(noteID: item.record.noteID, in: context)) { blocks in
+                PasteBackTarget.append(blocks, record: item.record, in: context)
+                showPlainToast("放進《\(item.record.title)》了")
             }
         }
         .sheet(item: $editSpend) { d in
@@ -430,6 +439,8 @@ struct TodayView: View {
     // MARK: - 剪貼簿：開 App 時問要不要存剛剛複製的
 
     private func checkClipboard() {
+        // C2：剛「交給 AI」→ 複製回來的多半是 AI 回覆
+        aiPaste = Handoff.pending()
         let pb = UIPasteboard.general
         let last = UserDefaults.standard.integer(forKey: Self.clipKey)
         if pb.changeCount != last && (pb.hasStrings || pb.hasURLs) { clipboardPending = true }
@@ -442,6 +453,33 @@ struct TodayView: View {
         guard save else { return }
         let text = pb.string ?? pb.url?.absoluteString ?? ""
         if !text.isEmpty { saveText(text) }
+    }
+
+    private func aiPasteBanner(_ r: HandoffRecord) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles").foregroundStyle(.orange)
+            Text("AI 的回覆回來了？放進《\(r.title)》").font(.footnote).foregroundStyle(.white).lineLimit(2)
+            Spacer(minLength: 0)
+            Button("略過") {
+                Handoff.markHandled()
+                UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: Self.clipKey)
+                aiPaste = nil
+                clipboardPending = false
+            }
+            .font(.footnote).foregroundStyle(Theme.secondary)
+            Button("看看") {
+                aiPaste = nil
+                clipboardPending = false
+                UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: Self.clipKey)
+                guard let rec = Handoff.pending() else { return }
+                let text = UIPasteboard.general.string ?? ""
+                if !text.isEmpty { pasteBack = PasteBackItem(record: rec, text: text) }
+            }
+            .font(.footnote.weight(.bold)).foregroundStyle(.orange)
+            .accessibilityIdentifier("today.aiPaste")
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var clipboardBanner: some View {
