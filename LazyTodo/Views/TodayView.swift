@@ -28,9 +28,16 @@ struct TodayView: View {
     @State private var spendDismissedFor = ""
     @State private var editSpend: ExpenseDraft?
     @State private var showSpend = false
+    @State private var splitCard: SplitCard?
     @EnvironmentObject private var router: AppRouter
 
     private static let clipKey = "lazytodo.lastClipCount"
+
+    struct SplitCard: Identifiable {
+        let id = UUID()
+        var original: String
+        var drafts: [SplitDraft]
+    }
 
     struct Toast: Identifiable {
         let id = UUID()
@@ -83,6 +90,11 @@ struct TodayView: View {
         .sheet(isPresented: $showSearch) { SearchAllView() }
         .sheet(item: $detailTodo) { TodoDetailSheet(todo: $0) }
         .sheet(isPresented: $showSpend) { SpendView() }
+        .sheet(item: $splitCard) { card in
+            SmartSplitSheet(original: card.original, drafts: card.drafts) { result in
+                if let result { showPlainToast(result) } else { saveText(card.original) }
+            }
+        }
         .sheet(item: $editSpend) { d in
             ExpenseEditSheet(initial: d) { e in
                 input = ""
@@ -161,6 +173,12 @@ struct TodayView: View {
                     .foregroundStyle(Theme.secondary)
                     .frame(width: 32, height: 34)
             }
+            if AIFeature.voice.isOn {
+                MicButton(liveText: $input) { t in
+                    input = t
+                    inputFocused = true
+                }
+            }
             TextField("丟進來：想法、網址、「週五交報告」", text: $input, axis: .vertical)
                 .lineLimit(1...5)
                 .focused($inputFocused)
@@ -190,7 +208,32 @@ struct TodayView: View {
             showMoneyToast(e)
             return
         }
+        // B1：一句話可能有好幾件事 → 問本機 AI 拆開，給確認卡；簡單句照舊直接存
+        if SmartSplit.needsModel(text), let engine = LocalAI.engine(for: .smartInput) {
+            toast = Toast(text: "AI 看看這句有幾件事…", note: nil)
+            Task {
+                let items = (try? await engine.splitInput(text)) ?? []
+                let drafts = SmartSplit.resolve(items)
+                toast = nil
+                if drafts.count >= 2 {
+                    splitCard = SplitCard(original: text, drafts: drafts)
+                } else {
+                    saveText(text)
+                }
+            }
+            return
+        }
         saveText(text)
+    }
+
+    private func showPlainToast(_ text: String) {
+        WidgetSync.refresh(context)
+        let t = Toast(text: text, note: nil)
+        toast = t
+        Task {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if toast?.id == t.id { toast = nil }
+        }
     }
 
     private func showMoneyToast(_ e: Expense) {

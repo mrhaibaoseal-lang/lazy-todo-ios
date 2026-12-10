@@ -115,4 +115,9 @@
   - A 線（Muse）交給 Muse 橋接工作串（PR #22 那條），這裡不重做。
   - B（iOS 26 Foundation Models 本機模型，不可用時退回規則）＋C（交給 Gemini 等再貼回，和課堂筆記 L3／L4 共用 `MarkdownImporter`／提示詞庫）分 4 個 PR，見規格最後「建議拆 PR」。
   - 不要動設定頁的「連接」區段（Muse，`settings.muse`）與同步程式（RootView 回前景）；AI 開關放設定頁獨立「AI」區段。今日頁最上面留給 Muse 收件卡（A1，橋接 PR③），B6 回顧卡放在它下面。
-  - 待使用者回答 iPhone 型號（B 需 iPhone 15 Pro 以上）。
+  - 使用者手機：iPhone 16 Plus（支援 Apple Intelligence）。
+
+## AI 功能實作（2026-12-10 起，工作串「實作 App 的 AI 功能」，分支 claude/project-thread-9tby0c）
+- 程式在 `LazyTodo/AI/`。`LocalAI.swift`：`AIFeature` 開關（UserDefaults `lazytodo.ai.<功能>`，預設開）、`LocalAI.status`（不可用原因）、`LocalAI.engine(for:)`（關掉或不可用回 nil → 呼叫端退回規則）、`AIEngine` protocol（每個 PR 加方法）、`AppleAIEngine`（`@Generable` 結構化輸出）、`FakeAIEngine`（測試；介面測試用 launch 環境變數 `LAZYTODO_FAKE_AI=1` 開）、`LocalAI.chunks` 長文切段。
+- FoundationModels 用 `-weak_framework` 弱連結（project.yml），部署目標仍 iOS 17。
+- PR①：設定頁「AI」區段（`AISettingsSection`，插在「內容」下面，不碰 Muse 連接區段）；B1 `SmartSplit`＋`SmartSplitSheet`（今日輸入框、待辦輸入框單行；日期／重複／#清單／! 一律由規則從模型抄回的 phrase 解析，模型不換算日期）；B5 `VoiceInput`（iOS 26 SpeechAnalyzer，不支援就退回 SFSpeechRecognizer zh-TW；按住說話放開結束，文字放進輸入框讓使用者改完再送，不自動送出）。分享選單文字維持規則（擴充功能記憶體有限）。

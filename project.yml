@@ -34,6 +34,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.mrhai.lazytodo
         INFOPLIST_FILE: Config/LazyTodo-Info.plist
         CODE_SIGN_ENTITLEMENTS: Config/LazyTodo.entitlements
+        # 本機 AI（FoundationModels）只有 iOS 26 才有：弱連結，iOS 17／18 照樣能開 App
+        OTHER_LDFLAGS: "$(inherited) -weak_framework FoundationModels"
     dependencies:
       # App 依賴小工具，並把 LazyTodoWidget.appex 內嵌到 LazyTodo.app/PlugIns
       - target: LazyTodoWidget

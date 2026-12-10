@@ -39,6 +39,8 @@ struct TodosView: View {
     @AppStorage("lazytodo.todoSort") private var sortMode: SortMode = .time
     @State private var search = ""
     @State private var input = ""
+    @State private var splitCard: TodayView.SplitCard?
+    @State private var thinking = false
     @State private var detail: TodoItem?
     @State private var showNewList = false
     @State private var editingList: TodoList?
@@ -223,6 +225,11 @@ struct TodosView: View {
                 }
             }
             .sheet(item: $detail) { TodoDetailSheet(todo: $0) }
+            .sheet(item: $splitCard) { card in
+                SmartSplitSheet(original: card.original, drafts: card.drafts) { result in
+                    if result == nil { makeTodos([card.original]) }
+                }
+            }
             .sheet(isPresented: $showNewList) { TodoListEditSheet(list: nil) }
             .sheet(item: $editingList) { TodoListEditSheet(list: $0) }
         }
@@ -398,6 +405,14 @@ struct TodosView: View {
 
     private var inputBar: some View {
         HStack(spacing: 8) {
+            if thinking {
+                ProgressView().controlSize(.small)
+            } else if AIFeature.voice.isOn {
+                MicButton(liveText: $input) { t in
+                    input = t
+                    inputFocused = true
+                }
+            }
             // 可以一次貼上多行：每一行建一件待辦
             TextField("每週一 9點交週報 #學校 !（可貼多行）", text: $input, axis: .vertical)
                 .lineLimit(1...5)
@@ -430,6 +445,29 @@ struct TodosView: View {
             .filter { !$0.isEmpty }
         guard !lines.isEmpty else { input = ""; return }
         input = ""
+        // B1：只有一行、看起來有好幾件事 → 問本機 AI 拆開
+        if lines.count == 1, SmartSplit.needsModel(lines[0]), let engine = LocalAI.engine(for: .smartInput) {
+            let text = lines[0]
+            thinking = true
+            Task {
+                let items = (try? await engine.splitInput(text)) ?? []
+                var drafts = SmartSplit.resolve(items)
+                thinking = false
+                if drafts.count >= 2 {
+                    if let l = selectedList {
+                        for i in drafts.indices where drafts[i].listName == nil { drafts[i].listName = l.name }
+                    }
+                    splitCard = TodayView.SplitCard(original: text, drafts: drafts)
+                } else {
+                    makeTodos([text])
+                }
+            }
+            return
+        }
+        makeTodos(lines)
+    }
+
+    private func makeTodos(_ lines: [String]) {
         var made = 0
         for line in lines where TodoInput.makeTodo(from: line, in: context, defaultList: selectedList) != nil { made += 1 }
         if made > 0 {
