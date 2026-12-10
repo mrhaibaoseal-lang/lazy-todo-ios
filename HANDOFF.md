@@ -1,6 +1,12 @@
 # HANDOFF
 
-## 目前進度（2026-12-09）
+## 現況總覽（2026-12-10 更新，接手先看這段）
+- 正式版功能都已上線（筆記編輯器、分享選單、小工具、專案、待辦／行事曆、記帳器材、AI、課堂錄音、Muse 橋接），細節在下面各節，越下面越新。
+- 早期試水溫版的 SPEC.md、使用說明.md 已刪除；`正式版計畫.md` 是每次規劃定案的規格累積。
+- **CI（`.github/workflows/build.yml`）**：PR 跑測試（兩台平行：shard a＝前半介面測試，shard b＝其他全部，新加的測試自動落在 b）＋另一台同時打包；合併進 main 只打包＋發佈（不重跑測試，約 10 分鐘）；只改 muse-bridge／文件／design 不觸發；同一 PR 新 push 取消舊的；介面測試失敗自動重試一次；發佈到 Feather 失敗會再試 2 次。新增介面測試要分到 shard a 就把名字加進 `SHARD_A`。
+- 使用者偏好：一次做完、CI 過就自己合併發佈、最後一次回報。
+
+## 歷史紀錄：試水溫版到第 7 階段（2026-12-09）
 - 試水溫版完成；打包規則已修正（PR #1：FlareStore App Group、build 號用 run_number、CLAUDE.md）。
 - **正式版第 1 階段（本分支，已開 PR）**：
   - 資料層：SwiftData（`Shared/Models.swift`：Drawer／Note／TodoItem），存在 App Group 容器，不用 CloudKit；App Group 沒帶到時退回 App 沙盒。
@@ -159,3 +165,21 @@
 - 第②段：B4 `ReceiptReader`＋`ReceiptSheet`（今日輸入框左邊照片鈕改成選單「截圖存成筆記／收據記一筆」；清單編輯器的掃收據也走這裡；分享選單傳圖片可打開「這是收據」→ 照片存 App Group、檔名放 `PendingReceipts`，App 回前景時讀）。模型給的金額在 OCR 文字裡找不到就改用規則金額（防亂編）。和「要買」清單未勾的行相似 → 預設「順便打勾」，打勾的行 expenseID 連到這筆收據（不重記）。B3 `DrawerAI`：關鍵字沒把握（沒命中或同分）才問模型；今日頁存完補猜、回前景對最近一天沒分類的筆記補猜（問過的記在 `lazytodo.ai.drawerTried`）；只改「未分類」的，不蓋掉分享選單裡使用者選的抽屜。
 - 第③段：B2 `NoteTidy`＋`NoteTidySheet`（編輯器右上 ✨、PDF 內頁 ⋯ →「AI 整理」；結果是新區塊種類 `.aiSummary`，插在筆記最上面，`AISummaryBlockView` 可收起，抓到的待辦放 children（用 `.bullet` 不用 `.todo`，免得被購物清單邏輯當清單行；`checked`＝已加入、`url`＝日期原文給 DateParser）；PDF 的整理結果另存一則新筆記；模型不可用時只剩「抓出有日期的句子」）。B7 `SearchAllView`「可能也是・AI 找到」（停打 0.7 秒才問）。B6 `WeeklyReview`＋`WeeklyReviewCard`（今日頁輸入框／提示下面、週條上面；週日出現、週一只有週日沒看過才出現；✕ 收起本週不再出現；模型只寫一句話，給它的只有數字）。
 - 第④段：C1 `Handoff`＋`HandoffSheet`（筆記 ⋯、PDF ⋯、專案 ⋯「交給 AI」；選提示詞 → 自動複製「提示詞＋內容」→ Gemini／ChatGPT 用網址開、Muse／其他走系統分享選單附原檔，檔名「<標題> <M-d>」；記下 `lazytodo.ai.handoff`）。C2 `PasteBackSheet`＋`MarkdownImporter`＋`ReplyPlan`：30 分鐘內剪貼簿換了（不先讀內容，避免一直跳「允許貼上」）→ 編輯器回前景／打開時直接問；今日頁出「AI 的回覆回來了？」橫幅；專案頁回前景也問。分類：有日期→待辦、`- [ ]`→勾選、表格、鏡頭表→另存「<標題> 分鏡表」筆記、「## 器材」底下→`.gear`（器材庫有的連過去，沒有＝要買，已在單子上的跳過）、其餘→筆記最下面（前面加「AI 回覆・M/d」小標）。課堂筆記 L4 請直接用 `MarkdownImporter.parse`／`ReplyPlan.make`。C3 `PromptTemplate`（SwiftData，已加進 schema 與備份）＋`PromptLibraryView`（設定 → AI → 提示詞庫），內建 5 個只在第一次放進去（`lazytodo.prompts.seeded`），代入 `PromptFill`。C4 器材單上方「問 AI 要帶什麼」：預選「列器材清單」、補地點／人數，貼回時清單行都當器材。
+
+## Muse 改進清單三批（2026-12-10，工作串「實作 Muse 提的三批改進」，分支 claude/project-thread-w7igjh）
+- 來源：Muse 讀 repo 後列的 14 條，審閱結論見工作串「評估 Muse 提的改進清單」。第 7（快照新鮮度）只做「App 切到背景也上傳快照」；第 10（Codemagic）不做（repo 公開，GitHub Mac 機器免費）。
+- **第 1 批 CI**：見上方「現況總覽」。
+- **第 2 批 橋接 1.1**（Worker `VERSION 1.1.0`，D1 自動補欄位 `fingerprint`／`result`）：
+  - 同樣內容（kind＋title＋欄位）10 分鐘內重送不重複建立，回覆標「已經送過」。
+  - `lazytodo_change` 送出時用最新快照檢查 id（依動作種類：待辦／筆記含收起的／專案／里程碑／花費／器材），沒有就馬上拒絕；沒有快照就不檢查。
+  - App ack 時帶每筆結果 `results: {id: {status, detail}}`（`MuseApply.applyReporting`：ok／notFound／duplicate／invalid／unsupported＋放到哪個清單／抽屜／專案、指定的專案沒對上），Muse 用 `lazytodo_inbox_status` 的 `recent` 看。
+  - 新工具 `lazytodo_cancel`（只能取消還沒被 App 收走的）；add／change 回覆都帶收件匣 id。
+  - note／checklist 可帶 `makeTodo: false`（有日期但不另建待辦）。
+  - 快照新增：課程 `classSlots`／`geminiURL`／`termStart`、`archivedNotes`（最多 100 則標題）、花費與器材 `id`、`draftDrawer`。
+  - 新動作：`expense_edit`／`expense_delete`／`gear_edit`；`project_edit` 可改課程設定。都能在今日頁 Muse 卡片復原（`ExpenseState`／`GearState`）。
+- **第 3 批 App**：
+  - 抽屜加 `role`（film／draft／shopping，`DrawerRole`、`drawers.with(.film)`、`drawer.hasRole(.draft)`）；舊資料在開 App 時依預設名稱補標（`DrawerDefaults.migrateRoles`）。拍片前一天器材提醒、草稿 3 天提醒、拍片專案筆記歸類、要買清單、週回顧都改認用途，改名照樣有效。沒有做「在抽屜設定裡手動指定用途」的介面。
+  - `DateParser`：完整年份（2027/1/16、2027年1月16日）、「8點30分」「3點15」、凌晨／清晨／傍晚／半夜、中文數字（三點、十二月二十五日、三天後；「週三點名」「這一點」「第一點」不換）、有日期時接受單獨「9點」。
+  - 重複待辦：`TodoItem.spawnedNextID`；取消完成時，產生的下一次沒被動過（沒完成、標題備註沒改、子項目沒勾）就收回；Muse 復原「完成」也會收回。
+- 測試：`muse-bridge/test`（17 項）、`MuseBridgeTests`（名稱比對、回報、makeTodo、花費器材課程修改與復原、快照欄位）、`DateParserTests`（新 5 組）、`RoleAndRepeatTests`（抽屜改名、遷移、重複待辦收回）。
+- 部署：Worker 由 Workers Builds 接 main 自動部署，不用手動；舊 App 版本照樣能用（results 欄位是選填）。
