@@ -331,18 +331,18 @@ struct NoteEditorView: View {
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 10) {
                 Menu {
-                    Menu("封面顏色") {
+                    Menu {
                         ForEach(DrawerColor.allCases, id: \.rawValue) { c in
                             Button(c.rawValue) { note.coverColorKey = c.rawValue }
                         }
                         Button("跟著抽屜") { note.coverColorKey = nil }
-                    }
-                    Menu("封面樣式") {
+                    } label: { Label("封面顏色", systemImage: "paintpalette") }
+                    Menu {
                         Button { note.coverStyle = nil; note.coverColorKey = nil } label: { Label("不要封面", systemImage: "rectangle.slash") }
                         Button { note.coverStyle = "color" } label: { Label("純色", systemImage: "square.fill") }
                         Button { note.coverStyle = "icon" } label: { Label("大張圖示", systemImage: "face.smiling") }
                         Button { coverPhotoPicker = true } label: { Label("照片…", systemImage: "photo") }
-                    }
+                    } label: { Label("封面樣式", systemImage: "rectangle.on.rectangle") }
                     Button { showIconPicker = true } label: { Label("更換圖示", systemImage: "face.smiling") }
                     if note.iconName != nil {
                         Button { note.iconName = nil } label: { Label("圖示跟著抽屜", systemImage: "arrow.uturn.backward") }
