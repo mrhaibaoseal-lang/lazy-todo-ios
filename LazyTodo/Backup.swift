@@ -92,6 +92,22 @@ struct ProjectDTO: Codable {
     var remindDays: [Int]; var courseID: UUID?; var finished: Bool; var syncCalendar: Bool
     var sourceMilestoneID: UUID?; var sourceBlockID: UUID?; var createdAt: Date
     var milestones: [MilestoneDTO]
+    var budget: Int? = nil; var members: [String]? = nil
+}
+
+struct ExpenseDTO: Codable {
+    var id: UUID; var amount: Int; var title: String; var categoryKey: String; var date: Date; var projectID: UUID?
+    var paidBy: String; var splitWith: [String]; var sourceKind: String; var sourceNoteID: UUID?; var sourceBlockID: UUID?
+    var isDeposit: Bool; var depositReturned: Bool; var receiptPhoto: String?; var memo: String; var createdAt: Date
+}
+
+struct GearItemDTO: Codable {
+    var id: UUID; var name: String; var icon: String; var group: String; var owned: Bool; var defaultOwnership: String
+    var defaultLender: String; var rentPerDay: Int; var deposit: Int; var sortIndex: Int; var createdAt: Date
+}
+
+struct GearKitDTO: Codable {
+    var id: UUID; var name: String; var icon: String; var itemIDsRaw: [String]; var createdAt: Date
 }
 
 struct TemplateDTO: Codable {
@@ -108,6 +124,10 @@ struct BackupFile: Codable {
     var todos: [TodoDTO] = []
     var projects: [ProjectDTO] = []
     var templates: [TemplateDTO] = []
+    // 舊備份沒有這些（選填才讀得到舊檔）
+    var expenses: [ExpenseDTO]? = nil
+    var gearItems: [GearItemDTO]? = nil
+    var gearKits: [GearKitDTO]? = nil
     /// 檔案內容：資料夾／檔名 → 內容（照片、PDF、自訂圖示）
     var files: [String: Data] = [:]
 }
@@ -143,7 +163,21 @@ enum Backup {
                            MilestoneDTO(id: m.id, title: m.title, date: m.date, hasTime: m.hasTime, tentative: m.tentative,
                                         done: m.done, doneAt: m.doneAt, icon: m.icon, templateID: m.templateID, noteID: m.noteID,
                                         remindEve: m.remindEve, remindDay: m.remindDay, projectID: m.projectID, createdAt: m.createdAt)
-                       })
+                       },
+                       budget: p.budget, members: p.members)
+        }
+        b.expenses = ((try? ctx.fetch(FetchDescriptor<Expense>())) ?? []).map {
+            ExpenseDTO(id: $0.id, amount: $0.amount, title: $0.title, categoryKey: $0.categoryKey, date: $0.date, projectID: $0.projectID,
+                       paidBy: $0.paidBy, splitWith: $0.splitWith, sourceKind: $0.sourceKind, sourceNoteID: $0.sourceNoteID,
+                       sourceBlockID: $0.sourceBlockID, isDeposit: $0.isDeposit, depositReturned: $0.depositReturned,
+                       receiptPhoto: $0.receiptPhoto, memo: $0.memo, createdAt: $0.createdAt)
+        }
+        b.gearItems = ((try? ctx.fetch(FetchDescriptor<GearItem>())) ?? []).map {
+            GearItemDTO(id: $0.id, name: $0.name, icon: $0.icon, group: $0.group, owned: $0.owned, defaultOwnership: $0.defaultOwnership,
+                        defaultLender: $0.defaultLender, rentPerDay: $0.rentPerDay, deposit: $0.deposit, sortIndex: $0.sortIndex, createdAt: $0.createdAt)
+        }
+        b.gearKits = ((try? ctx.fetch(FetchDescriptor<GearKit>())) ?? []).map {
+            GearKitDTO(id: $0.id, name: $0.name, icon: $0.icon, itemIDsRaw: $0.itemIDsRaw, createdAt: $0.createdAt)
         }
         b.templates = ((try? ctx.fetch(FetchDescriptor<UserTemplate>())) ?? []).map {
             TemplateDTO(id: $0.id, name: $0.name, icon: $0.icon, summary: $0.summary, blocksData: $0.blocksData,
@@ -206,6 +240,7 @@ enum Backup {
             x.deadline = p.deadline; x.deadlineLabel = p.deadlineLabel; x.remindDays = p.remindDays
             x.courseID = p.courseID; x.finished = p.finished; x.syncCalendar = p.syncCalendar
             x.sourceMilestoneID = p.sourceMilestoneID; x.sourceBlockID = p.sourceBlockID; x.createdAt = p.createdAt
+            x.budget = p.budget; x.members = p.members ?? []
             ctx.insert(x)
             for m in p.milestones {
                 let y = Milestone(title: m.title, date: m.date)
@@ -243,6 +278,29 @@ enum Backup {
         for t in b.templates where !tplIDs.contains(t.id) {
             let x = UserTemplate(name: t.name, icon: t.icon, summary: t.summary, blocks: [], isScript: t.isScript, drawerName: t.drawerName)
             x.id = t.id; x.blocksData = t.blocksData; x.createdAt = t.createdAt
+            ctx.insert(x)
+        }
+
+        let expenseIDs = Set(((try? ctx.fetch(FetchDescriptor<Expense>())) ?? []).map(\.id))
+        for e in b.expenses ?? [] where !expenseIDs.contains(e.id) {
+            let x = Expense(amount: e.amount, title: e.title, categoryKey: e.categoryKey, date: e.date)
+            x.id = e.id; x.projectID = e.projectID; x.paidBy = e.paidBy; x.splitWith = e.splitWith; x.sourceKind = e.sourceKind
+            x.sourceNoteID = e.sourceNoteID; x.sourceBlockID = e.sourceBlockID; x.isDeposit = e.isDeposit
+            x.depositReturned = e.depositReturned; x.receiptPhoto = e.receiptPhoto; x.memo = e.memo; x.createdAt = e.createdAt
+            ctx.insert(x)
+            added += 1
+        }
+        let gearIDs = Set(((try? ctx.fetch(FetchDescriptor<GearItem>())) ?? []).map(\.id))
+        for g in b.gearItems ?? [] where !gearIDs.contains(g.id) {
+            let x = GearItem(name: g.name, group: g.group, icon: g.icon)
+            x.id = g.id; x.owned = g.owned; x.defaultOwnership = g.defaultOwnership; x.defaultLender = g.defaultLender
+            x.rentPerDay = g.rentPerDay; x.deposit = g.deposit; x.sortIndex = g.sortIndex; x.createdAt = g.createdAt
+            ctx.insert(x)
+        }
+        let kitIDs = Set(((try? ctx.fetch(FetchDescriptor<GearKit>())) ?? []).map(\.id))
+        for k in b.gearKits ?? [] where !kitIDs.contains(k.id) {
+            let x = GearKit(name: k.name)
+            x.id = k.id; x.icon = k.icon; x.itemIDsRaw = k.itemIDsRaw; x.createdAt = k.createdAt
             ctx.insert(x)
         }
 

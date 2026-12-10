@@ -114,11 +114,25 @@ enum ReviewScheduler {
                let day = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: due)) {
                 let fire = at(18, on: day)
                 if fire > now {
-                    let gear = n.blocks.filter { $0.type == .todo && !$0.checked && !$0.text.isEmpty }.prefix(5).map { $0.text }
-                    let body = gear.isEmpty ? "別忘了檢查器材和鏡頭靈感" : "器材：" + gear.joined(separator: "、")
+                    // 器材單：推「還沒裝箱」的；舊的勾選器材單：推沒勾的
+                    let bs = n.blocks
+                    let unpacked = bs.gearLines.filter { ($0.gear?.status ?? "need") == "need" && !$0.text.isEmpty }.map(\.text)
+                    let gear = (unpacked.isEmpty ? bs.filter { $0.type == .todo && !$0.checked && !$0.text.isEmpty }.map(\.text) : unpacked).prefix(5)
+                    let more = unpacked.count > 5 ? " 等 \(unpacked.count) 件" : ""
+                    let body = gear.isEmpty ? "別忘了檢查器材和鏡頭靈感" : (unpacked.isEmpty ? "器材：" : "還沒裝箱：") + gear.joined(separator: "、") + more
                     let id = "\(prefix)D.\(n.id)"
                     wanted[id] = (fire, request(id: id, title: "明天要拍：\(n.headline)", body: body,
                                                 fire: fire, category: "REVIEW_NOTE", userInfo: ["noteID": n.id.uuidString]))
+                }
+                // 收工當天晚上：還有沒帶回的器材
+                let gearLines = n.blocks.gearLines
+                let notBack = gearLines.filter { ($0.gear?.status ?? "need") != "back" && !$0.text.isEmpty }
+                let night = at(21, on: cal.startOfDay(for: due))
+                if !gearLines.isEmpty, !notBack.isEmpty, night > now {
+                    let id = "\(prefix)DB.\(n.id)"
+                    wanted[id] = (night, request(id: id, title: "收工了嗎？還有 \(notBack.count) 件沒帶回",
+                                                 body: notBack.prefix(5).map(\.text).joined(separator: "、"),
+                                                 fire: night, category: "REVIEW_NOTE", userInfo: ["noteID": n.id.uuidString]))
                 }
             }
 

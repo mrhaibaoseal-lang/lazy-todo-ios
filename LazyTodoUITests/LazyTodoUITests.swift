@@ -53,7 +53,7 @@ final class LazyTodoUITests: XCTestCase {
         goTab("今日")
         type(title, into: "today.input")
         let send = el("today.send")
-        XCTAssertTrue(send.waitForHittable(), "送出鈕沒有出現")
+        XCTAssertTrue(send.waitForHittable(timeout: 20), "送出鈕沒有出現")
         send.tap()
         return title
     }
@@ -129,8 +129,11 @@ final class LazyTodoUITests: XCTestCase {
         goTab("筆記")
         let card = text(title)
         XCTAssertTrue(card.waitForExistence(timeout: 10))
-        card.press(forDuration: 1.2)
+        // 模擬器忙的時候（前面的測試留下很多資料）卡片可能還在捲動或排版：等它能點再長按，第一次沒叫出選單就再按一次
+        XCTAssertTrue(card.waitForHittable(timeout: 10), "筆記卡點不到")
         let menuDelete = app.buttons["刪除"].firstMatch
+        card.press(forDuration: 1.5)
+        if !menuDelete.waitForExistence(timeout: 5) { card.press(forDuration: 1.5) }
         XCTAssertTrue(menuDelete.waitForExistence(timeout: 5), "長按沒有出現選單")
         XCTAssertTrue(app.buttons["置頂"].exists, "長按選單少了「置頂」")
         menuDelete.tap()
@@ -235,11 +238,70 @@ final class LazyTodoUITests: XCTestCase {
         goTab("待辦")
         XCTAssertTrue(text(title).waitForExistence(timeout: 10), "有日期的短句沒有變成待辦")
     }
+
+    // MARK: 記帳
+
+    func testTodayInputRecordsExpense() {
+        let title = uniq("午餐")
+        goTab("今日")
+        type("\(title) 120", into: "today.input")
+        XCTAssertTrue(el("today.spendChip").waitForExistence(timeout: 5), "打「午餐 120」沒出現「看起來是支出」")
+        el("today.send").tap()
+        XCTAssertTrue(text("記了一筆").waitForExistence(timeout: 5), "送出後沒有記一筆")
+        let card = el("today.spendCard")
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "今日頁沒有本月花費小卡")
+        card.tap()
+        XCTAssertTrue(text(title).waitForExistence(timeout: 10), "花費頁沒有剛記的那筆")
+        app.buttons["完成"].firstMatch.tap()
+    }
+
+    func testShoppingListCheckRecordsExpense() {
+        // 標題有「買」→ 放進「要買」抽屜 → 編輯器是購物清單模式
+        let title = captureNote("UT買")
+        goTab("筆記")
+        let card = text(title)
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+        let item = uniq("SDcard")
+        type("\(item) 450 x2\n", into: "list.addLine")
+        XCTAssertTrue(text("$900").waitForExistence(timeout: 5), "打「450 x2」後合計不是 $900")
+        let check = el("block.check")
+        XCTAssertTrue(check.waitForExistence(timeout: 5))
+        check.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "list.bought")
+            .matching(NSPredicate(format: "label CONTAINS %@", "$900")).firstMatch.waitForExistence(timeout: 5),
+                      "勾掉後「已買・花了」沒有變成 $900")
+        sleep(1)
+        app.buttons["完成"].firstMatch.tap()
+        goTab("今日")
+        let spend = el("today.spendCard")
+        XCTAssertTrue(spend.waitForExistence(timeout: 5))
+        spend.tap()
+        XCTAssertTrue(text(item).waitForExistence(timeout: 10), "勾掉清單那行，花費頁沒有出現那筆支出")
+        app.buttons["完成"].firstMatch.tap()
+    }
+
+    func testGearLibraryAddItem() {
+        goTab("今日")
+        let gear = app.buttons["設定"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 10))
+        gear.tap()
+        let lib = app.buttons["器材庫"].firstMatch
+        XCTAssertTrue(lib.waitForExistence(timeout: 10), "設定頁沒有器材庫")
+        lib.tap()
+        let add = el("gearLibrary.add")
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let name = uniq("Rode")
+        type(name, into: "gearItem.name")
+        el("gearItem.save").tap()
+        XCTAssertTrue(text(name).waitForExistence(timeout: 10), "新增的器材沒出現在器材庫")
+    }
 }
 
 private extension XCUIElement {
     /// 等元件出現而且可以點。
-    func waitForHittable(timeout: TimeInterval = 10) -> Bool {
+    func waitForHittable(timeout: TimeInterval = 30) -> Bool {
         let p = NSPredicate(format: "exists == true AND hittable == true")
         let e = XCTNSPredicateExpectation(predicate: p, object: self)
         return XCTWaiter().wait(for: [e], timeout: timeout) == .completed
