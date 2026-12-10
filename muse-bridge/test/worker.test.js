@@ -1,7 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
-import { validateInboxItem, validateAction, normalizeDue, filterSnapshot, resetSchemaFlagForTests, TOOLS } from "../src/core.js";
+import { summarize, validateInboxItem, validateAction, normalizeDue, filterSnapshot, resetSchemaFlagForTests, TOOLS } from "../src/core.js";
 import { fakeD1 } from "./d1.js";
 
 const BASE = "https://muse.example.workers.dev";
@@ -177,4 +177,30 @@ test("新種類：器材、清單、抽屜", () => {
   assert.equal(validateInboxItem({ kind: "drawer", title: "旅行", keywords: ["機票"] }).item.keywords[0], "機票");
   assert.ok(validateAction({ action: "note_append", id: "x" }).error);
   assert.equal(validateAction({ action: "milestone_done", id: "m" }).item.done, true);
+});
+
+test("週／月摘要", () => {
+  const snap = {
+    today: "2026-12-10",
+    todos: [{ id: "a", title: "過期的", due: "2026-12-08" }, { id: "b", title: "下週", due: "2026-12-15" }],
+    doneTodos: [{ title: "做完了", doneAt: "2026-12-09T10:00" }, { title: "太早", doneAt: "2026-11-20T10:00" }],
+    upcoming: [{ type: "milestone", title: "開拍", date: "2026-12-14" }, { type: "deadline", title: "畢製交片", date: "2027-01-30" }],
+    expenses: [{ title: "午餐", amount: 120, category: "food", date: "2026-12-09" }, { title: "租燈", amount: 900, category: "gearRent", date: "2026-12-02" }],
+    monthBudget: 800, monthSpent: 1020, monthRemaining: -220,
+    projects: [{ name: "畢製", budget: 500, spent: 900, finished: false }],
+    notes: [{ id: "n", title: "舊草稿", drawer: "草稿", updated: "2026-12-01T10:00" }],
+  };
+  const w = summarize(snap, "week", 0);
+  assert.equal(w.completedCount, 1);
+  assert.equal(w.overdue[0].title, "過期的");
+  assert.deepEqual(w.upcoming.map((u) => u.title), ["開拍"]);
+  assert.equal(w.spending.spent, 120);
+  assert.equal(w.spending.overBudget, true);
+  assert.equal(w.spending.projectsOverBudget[0].name, "畢製");
+  assert.equal(w.staleDrafts[0].title, "舊草稿");
+  const m = summarize(snap, "month", 0);
+  assert.equal(m.from, "2026-12-01");
+  assert.equal(m.until, "2026-12-31");
+  assert.equal(m.spending.spent, 1020);
+  assert.equal(m.spending.byCategory[0].category, "gearRent");
 });

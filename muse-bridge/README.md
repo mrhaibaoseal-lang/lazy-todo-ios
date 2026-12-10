@@ -20,7 +20,16 @@ Muse ──(MCP 自訂連接器)──▶ Worker /mcp ──▶ D1 收件匣
 | `lazytodo_add` | 新增 1–50 筆。`kind`：`todo` 待辦、`note` 筆記（body 可用簡單 Markdown）、`checklist` 清單、`project` 專案＋日期表、`expense` 花費、`template` 範本、`gear` 器材、`todolist` 待辦清單、`drawer` 抽屜 |
 | `lazytodo_change` | 改已有的東西 1–50 個動作：待辦完成／取消完成／修改／刪除、筆記加內容／修改／搬移／置頂／收起／刪除（進最近刪除）、專案修改／加日期、里程碑打勾／修改／刪除 |
 | `lazytodo_read_snapshot` | 讀快照（可只看 todos／notes／projects／expenses／gear／names，可搜尋） |
+| `lazytodo_summary` | 週／月摘要：完成幾件、快到期、逾期、花費 vs 預算（總額、分類、專案）、放太久的草稿 |
 | `lazytodo_inbox_status` | 看還有哪些沒被 App 收走 |
+
+## 在 Muse 裡可以這樣說
+
+- 學校：「把這學期導演分析課的作業和考試日期加到 LazyTodo 的學校清單」「把剛剛的課堂重點寫成筆記，掛在《導演分析課》專案底下」
+- 拍片／攝影：「幫我建畢製專案，用拍片企劃範本、訪談組器材，1/10 開拍、3/1 交片，預算 2 萬」「外拍器材清單：A7IV、三腳架、Rode 麥克風」
+- 生活：「午餐 120」「把買電池改到明天」「我交完報告了」「這週要交什麼？」「這個月預算還剩多少？」
+- **讀信後幫你更新（A3）**：把老師或劇組的信貼給 Muse（或讓 Muse 讀 Gmail 連接器），說「照這封信更新 LazyTodo」。Muse 會先 `lazytodo_read_snapshot` 找到相關專案和待辦，再用 `lazytodo_change` 改日期（`todo_edit` 的 `due`、`milestone_edit` 的 `date`）或 `project_add_milestones` 加新日期；沒有的才用 `lazytodo_add` 新增。
+- 定時摘要：在 Muse 設定每週日晚上「用 lazytodo_summary 給我這週摘要」。
 
 ## 部署（第一次，約 5 分鐘）
 

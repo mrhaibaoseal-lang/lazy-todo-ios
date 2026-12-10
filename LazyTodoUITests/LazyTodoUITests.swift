@@ -363,6 +363,19 @@ final class LazyTodoUITests: XCTestCase {
         el("gearItem.save").tap()
         XCTAssertTrue(text(name).waitForExistence(timeout: 10), "新增的器材沒出現在器材庫")
     }
+
+    func testMuseSettingsOpens() {
+        goTab("今日")
+        let gear = app.buttons["設定"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 10))
+        gear.tap()
+        let muse = el("settings.muse")
+        XCTAssertTrue(muse.waitForExistence(timeout: 10), "設定頁沒有 Muse 連接")
+        muse.tap()
+        XCTAssertTrue(el("muse.url").waitForExistence(timeout: 10), "Muse 連接頁沒有網址欄")
+        XCTAssertTrue(el("muse.token").exists, "Muse 連接頁沒有 token 欄")
+        XCTAssertFalse(el("muse.connect").isEnabled, "沒填就不能按連接")
+    }
 }
 
 private extension XCUIElement {

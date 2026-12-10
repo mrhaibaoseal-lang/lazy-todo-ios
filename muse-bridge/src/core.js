@@ -158,7 +158,7 @@ export function validateInboxItem(args) {
     case "todo":
       put("due", dateField(a, "due", errors));
       put("list", str(a.list, LIMITS.list));
-      put("project", str(a.project, LIMITS.title));
+      put("project", str(a.project ?? a.projectName, LIMITS.title));
       put("repeat", str(a.repeat, 40));
       put("subtasks", strList(a.subtasks, 50, LIMITS.title));
       if (a.flagged === true) p.flagged = true;
@@ -167,7 +167,7 @@ export function validateInboxItem(args) {
     case "checklist":
     case "template":
       put("drawer", str(a.drawer, LIMITS.list));
-      put("project", str(a.project, LIMITS.title));
+      put("project", str(a.project ?? a.projectName, LIMITS.title));
       put("items", strList(a.items, 200, LIMITS.title));
       put("template", str(a.template, LIMITS.list));
       put("due", dateField(a, "due", errors));
@@ -176,6 +176,9 @@ export function validateInboxItem(args) {
       break;
     case "project": {
       put("projectKind", str(a.projectKind, 20));
+      put("template", str(a.template, LIMITS.list));
+      put("gearKit", str(a.gearKit, LIMITS.list));
+      if (Number.isFinite(Number(a.budget)) && Number(a.budget) > 0) p.budget = Math.round(Number(a.budget));
       put("start", dateField(a, "start", errors));
       put("deadline", dateField(a, "deadline", errors));
       put("course", str(a.course, LIMITS.title));
@@ -451,13 +454,15 @@ const ITEM_SCHEMA = {
     due: { type: "string", description: "日期 YYYY-MM-DD 或 YYYY-MM-DDTHH:mm（台灣時間，不帶時區）。todo 的到期日；note 有日期會自動多建一件待辦。" },
     list: { type: "string", description: "todo：待辦清單名稱，例如 學校／拍片／生活／要買。找不到就自動新建。" },
     drawer: { type: "string", description: "note／checklist／template：放哪個抽屜（例如 拍片、技巧、想去、要買）。省略就讓 App 自動猜。" },
-    project: { type: "string", description: "屬於哪個專案（名稱）。找不到就忽略。" },
+    project: { type: "string", description: "掛到哪個專案底下（名稱，也可以寫 projectName）。找不到就忽略。" },
+    gearKit: { type: "string", description: "project：從哪個器材套組產生器材單（名稱，見快照 gearKits）" },
+    budget: { type: "number", description: "project 預算（新台幣元）" },
     items: { type: "array", items: { type: "string" }, description: "checklist 的每一行（也可用在 note／template，會變成勾選行）。購物可寫「牛奶 65」帶價錢。" },
     subtasks: { type: "array", items: { type: "string" }, description: "todo 的子項目" },
     repeat: { type: "string", description: "todo 重複：daily／weekly:1,3,5（1=週一…7=週日）／monthly／yearly" },
     flagged: { type: "boolean", description: "todo 標成重要" },
     pinned: { type: "boolean", description: "note 置頂" },
-    template: { type: "string", description: "note：先套用 App 裡哪個範本（名稱），再把 body 接在後面" },
+    template: { type: "string", description: "note：先套用 App 裡哪個範本（名稱），再把 body 接在後面；project：建專案時用這個範本建一則筆記" },
     projectKind: { type: "string", enum: ["film", "course", "trip", "app", "blank"], description: "project 類型：拍片／課程／旅行／App／空白" },
     start: { type: "string", description: "project 重要日期（開拍、開始），YYYY-MM-DD" },
     deadline: { type: "string", description: "project 期限（交片、交件），YYYY-MM-DD" },
@@ -555,9 +560,20 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        section: { type: "string", enum: ["all", "todos", "notes", "projects", "expenses", "gear", "names"], description: "只看哪一部分，預設 all" },
+        section: { type: "string", enum: ["all", "upcoming", "todos", "notes", "projects", "expenses", "gear", "names"], description: "只看哪一部分，預設 all。upcoming＝未來 30 天要做／要交的（待辦、里程碑、專案期限）" },
         query: { type: "string", description: "只回傳含這個字的項目（可省略）" },
       },
+    },
+  },
+  {
+    name: "lazytodo_summary",
+    title: "LazyTodo 週／月摘要",
+    description:
+      "Summarize the user's LazyTodo for this week or this month: todos completed, what is due soon (todos, milestones, project deadlines), " +
+      "overdue items, spending vs budget (overall, by category, by project), and drafts left untouched. Good for scheduled summaries.",
+    inputSchema: {
+      type: "object",
+      properties: { period: { type: "string", enum: ["week", "month"], description: "week＝這 7 天／接下來 7 天；month＝這個月" } },
     },
   },
   {
@@ -568,6 +584,59 @@ export const TOOLS = [
   },
 ];
 
+/** 台灣日期 YYYY-MM-DD。 */
+export function taipeiDay(ms) {
+  return new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+function addDays(day, n) {
+  const d = new Date(day + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** 從快照算週／月摘要（純函式，方便測試）。 */
+export function summarize(snap, period, nowMs) {
+  const today = snap?.today || taipeiDay(nowMs);
+  const monthStart = today.slice(0, 8) + "01";
+  const from = period === "month" ? monthStart : addDays(today, -6);
+  const until = period === "month" ? addDays(addDays(monthStart, 32).slice(0, 8) + "01", -1) : addDays(today, 7);
+  const day = (s) => (typeof s === "string" ? s.slice(0, 10) : null);
+  const todos = Array.isArray(snap?.todos) ? snap.todos : [];
+  const done = (Array.isArray(snap?.doneTodos) ? snap.doneTodos : []).filter((t) => day(t.doneAt) && day(t.doneAt) >= from && day(t.doneAt) <= today);
+  const overdue = todos.filter((t) => day(t.due) && day(t.due) < today).map((t) => ({ id: t.id, title: t.title, due: t.due, list: t.list ?? null }));
+  const upcoming = (Array.isArray(snap?.upcoming) ? snap.upcoming : []).filter((u) => day(u.date) && day(u.date) >= today && day(u.date) <= until);
+  const expenses = (Array.isArray(snap?.expenses) ? snap.expenses : []).filter((e) => day(e.date) && day(e.date) >= from && day(e.date) <= today);
+  const byCategory = {};
+  for (const e of expenses) byCategory[e.category] = (byCategory[e.category] || 0) + (e.amount || 0);
+  const spent = expenses.reduce((a, e) => a + (e.amount || 0), 0);
+  const projectsOver = (Array.isArray(snap?.projects) ? snap.projects : [])
+    .filter((p) => !p.finished && p.budget && (p.spent || 0) > p.budget)
+    .map((p) => ({ name: p.name, budget: p.budget, spent: p.spent }));
+  const staleBefore = addDays(today, -3);
+  const staleDrafts = (Array.isArray(snap?.notes) ? snap.notes : [])
+    .filter((n) => n.drawer === "草稿" && day(n.updated) && day(n.updated) < staleBefore)
+    .map((n) => ({ id: n.id, title: n.title, updated: n.updated }));
+  return {
+    period, today, from, until,
+    completedCount: done.length,
+    completed: done.slice(0, 30).map((t) => t.title),
+    openCount: todos.length,
+    overdue,
+    upcoming,
+    spending: {
+      spent,
+      byCategory: Object.entries(byCategory).sort((a, b) => b[1] - a[1]).map(([category, amount]) => ({ category, amount })),
+      monthBudget: snap?.monthBudget ?? null,
+      monthSpent: snap?.monthSpent ?? null,
+      monthRemaining: snap?.monthRemaining ?? null,
+      overBudget: snap?.monthBudget ? (snap.monthSpent || 0) > snap.monthBudget : false,
+      projectsOverBudget: projectsOver,
+    },
+    staleDrafts,
+    snapshotGeneratedAt: snap?.generatedAt ?? null,
+  };
+}
+
 function rpcResult(id, result) { return { jsonrpc: "2.0", id, result }; }
 function rpcError(id, code, message) { return { jsonrpc: "2.0", id: id ?? null, error: { code, message } }; }
 function toolText(text, isError = false) { return { content: [{ type: "text", text }], ...(isError ? { isError: true } : {}) }; }
@@ -575,10 +644,11 @@ function toolText(text, isError = false) { return { content: [{ type: "text", te
 export function filterSnapshot(snap, section = "all", query = "") {
   if (!snap || typeof snap !== "object") return snap;
   const q = String(query || "").trim().toLowerCase();
-  const all = ["todos", "doneTodos", "notes", "projects", "expenses", "gear"];
+  const all = ["upcoming", "todos", "doneTodos", "notes", "projects", "expenses", "gear"];
   const out = { generatedAt: snap.generatedAt ?? null };
   if (!section || section === "all" || section === "names") {
-    for (const k of ["lists", "drawers", "templates", "projectNames", "monthSpent", "monthBudget"]) if (snap[k] !== undefined) out[k] = snap[k];
+    for (const k of ["today", "lists", "drawers", "templates", "gearKits", "projectNames", "courses", "monthSpent", "monthBudget", "monthRemaining"])
+      if (snap[k] !== undefined) out[k] = snap[k];
   }
   const keys = section === "names" ? [] : section === "todos" ? ["todos", "doneTodos"] : section && section !== "all" ? [section] : all;
   for (const k of keys) {
@@ -627,6 +697,11 @@ async function callTool(db, name, args) {
     if (!s) return toolText("App 還沒上傳過快照。請使用者打開 LazyTodo App 一次（設定 → Muse 連接要先填好）。", true);
     const filtered = filterSnapshot(s.snapshot, args?.section, args?.query);
     return toolText(JSON.stringify({ updatedAt: new Date(s.updatedAt).toISOString(), ...filtered }));
+  }
+  if (name === "lazytodo_summary") {
+    const s = await readSnapshot(db);
+    if (!s) return toolText("App 還沒上傳過快照。請使用者打開 LazyTodo App 一次。", true);
+    return toolText(JSON.stringify(summarize(s.snapshot, args?.period === "month" ? "month" : "week", s.updatedAt)));
   }
   if (name === "lazytodo_inbox_status") {
     const items = await pendingInbox(db);
