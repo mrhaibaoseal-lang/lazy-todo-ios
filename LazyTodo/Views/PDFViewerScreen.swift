@@ -148,18 +148,18 @@ struct PDFViewerScreen: View {
                     HStack {
                         if let u = fileURL { ShareLink(item: u) }
                         Menu {
-                            Menu("抽屜") {
+                            Menu {
                                 ForEach(drawers) { d in
                                     Button { note.drawer = d; save() } label: { IconLabel(title: d.name, ref: d.icon) }
                                 }
                                 Button { note.drawer = nil; save() } label: { Label("未分類", systemImage: "tray") }
-                            }
-                            Menu("放進專案") {
+                            } label: { Label("抽屜", systemImage: "tray.and.arrow.down") }
+                            Menu {
                                 ForEach(projects.filter { !$0.finished }) { p in
                                     Button { note.project = p; save() } label: { IconLabel(title: p.name, ref: p.icon) }
                                 }
                                 Button { note.project = nil; save() } label: { Label("不放進專案", systemImage: "xmark") }
-                            }
+                            } label: { Label("放進專案", systemImage: "folder") }
                             Button { runOCR() } label: {
                                 Label(ocring ? "辨識中…" : "重新辨識文字", systemImage: "text.viewfinder")
                             }
