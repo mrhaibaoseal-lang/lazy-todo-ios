@@ -78,6 +78,12 @@
   - 不要加新功能；改完 push PR，CI 過就合併發佈（使用者已同意）。
 - **排版做完後**：加雲端自動測試（macOS runner 的 iPhone 模擬器跑 XCUITest：新增筆記、打字、完成／返回後內容還在、刪除不閃退、長按選單、日期表；加 DateParser／ScheduleDiff／TodoInput 單元測試），測試沒過不發佈。使用者同意排在排版之後。
 
+## 課堂筆記 × AI 整理（2026-12-10 規劃定案，還沒實作）
+- 規格：`正式版計畫.md` 最後一節；草稿 https://claude.ai/artifact/M2bsDNVKpbphQQ3vbLwkKh ，原始檔 `design/class-ai/`。
+- 重點：使用者有 Gemini Pro，每門課在 Gemini 有筆記本，習慣錄音＋拍簡報丟進去。App 只負責收素材（背景錄音必做、拍簡報記時間、★重點）、用好檔名送進 Gemini、把整理結果貼回來變筆記，作業／考試日期變待辦。不做 App 內 AI 問答；API 金鑰是之後的選配。
+- 建議拆 3 個 PR（見計畫）。錄音核心需要較多實機驗證，建議用 Opus 做第 1 個 PR，其餘 Sonnet。
+- 另有「購物清單與記帳」規劃串，兩者不重疊。
+
 ## 雲端自動測試（2026-12-10，分支 claude/project-thread-4z45ai）
 - `build.yml` 在打包前先跑 `xcodebuild test`（macOS runner 的 iPhone 模擬器，自動挑第一支可用的 iPhone）；測試沒過就停，不打包、不發佈到 Feather。測試結果（.xcresult）固定上傳成 artifact `test-results`。
 - 單元測試 `LazyTodoTests/`：DateParser、TodoInput／RepeatRule、ScheduleParser／ScheduleDiff（固定「現在」＝2026-12-09，不隨日期變動）。
