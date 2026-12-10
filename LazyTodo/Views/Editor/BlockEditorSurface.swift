@@ -24,6 +24,8 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     @State private var pendingTarget: UUID?
     @State private var showPhotoPicker = false
     @State private var openPhotoAfterInsert = false
+    @State private var openIconAfterInsert = false
+    @State private var showIconInsertPicker = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var undoStack: [[Block]] = []
     @State private var redoStack: [[Block]] = []
@@ -55,7 +57,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                             // 把手：點一下出選單（改格式、移動、刪除），按住拖曳排序
                             Menu {
                                 let bt = blocks.first { $0.id == id }?.type ?? .text
-                                let isText = ![.image, .cameraPlan, .storyboard, .divider, .link, .noteRef, .table, .subpage, .gear].contains(bt)
+                                let isText = ![.image, .icon, .cameraPlan, .storyboard, .divider, .link, .noteRef, .table, .subpage, .gear].contains(bt)
                                 if !isText {
                                     EmptyView()
                                 } else if isScript {
@@ -144,17 +146,28 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                 openRefAfterInsert = false
                 showRefPicker = true
             }
+            if openIconAfterInsert {
+                openIconAfterInsert = false
+                showIconInsertPicker = true
+            }
             if openPhotoAfterInsert {
                 openPhotoAfterInsert = false
                 showPhotoPicker = true
             }
         }) {
             InsertPanel(allowSubpage: allowSubpage, isScript: isScript) { type in
-                if type == .noteRef { openRefAfterInsert = true } else if type == .image { openPhotoAfterInsert = true } else { insert(type) }
+                if type == .noteRef { openRefAfterInsert = true } else if type == .image { openPhotoAfterInsert = true } else if type == .icon { openIconAfterInsert = true } else { insert(type) }
                 showInsert = false
             }
             .presentationDetents([.medium])
             .presentationBackground(.ultraThinMaterial)
+        }
+        .sheet(isPresented: $showIconInsertPicker) {
+            IconPickerSheet { ref in
+                var nb = Block(.icon)
+                nb.icon = ref
+                place([nb])
+            }
         }
         .sheet(item: $openProject) { p in NavigationStack { ProjectDetailView(project: p) }.preferredColorScheme(.dark) }
         .sheet(isPresented: $showRefPicker) {
@@ -558,7 +571,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
         if type == .storyboard { nb.frames = (0..<3).map { _ in StoryFrame() } }
         if type == .gear { nb.gear = GearInfo() }
         place([nb])
-        if type != .divider && type != .table && type != .link && type != .cameraPlan && type != .storyboard {
+        if type != .divider && type != .icon && type != .table && type != .link && type != .cameraPlan && type != .storyboard {
             let nid = nb.id
             DispatchQueue.main.async { focus = blocks.contains { $0.id == nid } ? nid : focus }
         }

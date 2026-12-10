@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 enum BlockType: String, Codable, CaseIterable {
-    case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image, cameraPlan, storyboard
+    case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image, icon, cameraPlan, storyboard
     case gear                     // 器材單一行
     case scene, action, character, dialogue, transition
 }
@@ -28,6 +28,7 @@ struct Block: Codable, Identifiable, Equatable {
     var bold: Bool? = nil             // 粗體
     var colorKey: String? = nil       // 文字顏色（DrawerColor）
     var highlight: Bool? = nil        // 螢光底
+    var iconSize: Int? = nil          // 內建圖示區塊大小：0 小、1 中（預設）、2 大
     // 購物清單／記帳（都是選填，舊資料照讀）
     var price: Int? = nil             // 單價（新台幣元）
     var qty: Int? = nil               // 數量
@@ -60,7 +61,7 @@ extension Array where Element == Block {
     var plainText: String {
         let parts: [String] = compactMap { b in
             switch b.type {
-            case .divider, .noteRef:
+            case .divider, .noteRef, .icon:
                 return nil
             case .table:
                 return b.rows.map { $0.joined(separator: " | ") }.joined(separator: "\n")
@@ -108,7 +109,7 @@ extension Note {
             if !real.isEmpty { return false }
         }
         return !bs.contains { b in
-            b.photo != nil
+            b.photo != nil || b.type == .icon
             || !(b.plan?.items.isEmpty ?? true) || !(b.plan?.strokes.isEmpty ?? true)
             || (b.frames ?? []).contains { !$0.plan.items.isEmpty || !$0.plan.strokes.isEmpty || !$0.caption.isEmpty }
             || !b.children.isEmpty || b.refID != nil || !b.rows.flatMap { $0 }.allSatisfy { $0.isEmpty }
