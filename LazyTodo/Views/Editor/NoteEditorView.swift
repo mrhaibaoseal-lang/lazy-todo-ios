@@ -36,6 +36,7 @@ struct NoteEditorView: View {
     @State private var scanItem: PhotosPickerItem?
     @State private var showScan = false
     @State private var receiptCard: ReceiptCard?
+    @State private var showTidy = false
     @FocusState private var addLineFocused: Bool
     // 器材單
     @State private var gearFilter: String?
@@ -108,6 +109,13 @@ struct NoteEditorView: View {
         .onChange(of: scanItem) { _, item in
             guard let item else { return }
             Task { await scanReceipt(item) }
+        }
+        .sheet(isPresented: $showTidy) {
+            NoteTidySheet(text: ([title] + [blocks.filter { $0.type != .aiSummary }.plainText]).joined(separator: "\n") + (note.kindRaw == "pdf" ? "\n" + note.text : "")) { b in
+                blocks.insert(b, at: 0)
+            } onTitle: { t in
+                title = t
+            }
         }
         .sheet(item: $receiptCard) { c in
             ReceiptSheet(photo: c.photo, guess: c.guess, matches: c.matches, projectID: c.projectID) { e, ids in
@@ -344,6 +352,11 @@ struct NoteEditorView: View {
         }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 10) {
+                if AIFeature.noteTidy.isOn {
+                    glassButton("sparkles") { showTidy = true }
+                        .accessibilityLabel("AI 整理")
+                        .accessibilityIdentifier("editor.aiTidy")
+                }
                 Menu {
                     Menu {
                         ForEach(DrawerColor.allCases, id: \.rawValue) { c in

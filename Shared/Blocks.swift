@@ -4,6 +4,7 @@ import SwiftData
 enum BlockType: String, Codable, CaseIterable {
     case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image, icon, cameraPlan, storyboard
     case gear                     // 器材單一行
+    case aiSummary                // AI 整理結果（放筆記最上面；body＝內容，children＝抓到的待辦）
     case scene, action, character, dialogue, transition
 }
 
@@ -65,7 +66,7 @@ extension Array where Element == Block {
                 return nil
             case .table:
                 return b.rows.map { $0.joined(separator: " | ") }.joined(separator: "\n")
-            case .toggle:
+            case .toggle, .aiSummary:
                 return [b.text, b.body].filter { !$0.isEmpty }.joined(separator: "\n")
             case .link:
                 return [b.text, b.url ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")

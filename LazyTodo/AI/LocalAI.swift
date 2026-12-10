@@ -83,6 +83,12 @@ protocol AIEngine {
     func readReceipt(_ text: String) async throws -> ReceiptGuess
     /// B3：從抽屜名稱裡挑一個；都不像回 nil。
     func pickDrawer(_ text: String, names: [String]) async throws -> String?
+    /// B2：一段筆記（已切段）整理。
+    func tidy(_ text: String, mode: TidyMode) async throws -> TidyResult
+    /// B7：查詢擴充成 5～8 個同義詞／相關詞。
+    func expandQuery(_ query: String) async throws -> [String]
+    /// B6：根據程式算好的數字，說一句口語總結。
+    func weeklyLine(_ facts: String) async throws -> String
 }
 
 enum LocalAI {
@@ -176,6 +182,28 @@ struct FakeAIEngine: AIEngine {
     func pickDrawer(_ text: String, names: [String]) async throws -> String? {
         names.first { n in n.contains(where: { text.contains($0) }) }
     }
+
+    func tidy(_ text: String, mode: TidyMode) async throws -> TidyResult {
+        let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        switch mode {
+        case .summary: return TidyResult(mode: mode, lines: Array(lines.prefix(3)))
+        case .bullets: return TidyResult(mode: mode, lines: lines)
+        case .todos: return NoteTidy.ruleTodos(text)
+        case .title: return TidyResult(mode: mode, title: String((lines.first ?? "").prefix(15)))
+        case .formal: return TidyResult(mode: mode, lines: [text])
+        }
+    }
+
+    static let synonyms: [String: [String]] = [
+        "調光": ["調色", "LUT", "達芬奇", "Color grading"],
+        "吃": ["餐廳", "咖啡", "早午餐", "美食"],
+    ]
+
+    func expandQuery(_ query: String) async throws -> [String] {
+        Self.synonyms.first { query.contains($0.key) }?.value ?? []
+    }
+
+    func weeklyLine(_ facts: String) async throws -> String { "這週辛苦了，下週加油。" }
 }
 
 // MARK: - Apple 本機模型
@@ -237,6 +265,82 @@ extension AppleAIEngine {
         let name = r.content.drawer.trimmingCharacters(in: .whitespacesAndNewlines)
         return DrawerGuesser.match(name, in: names)
     }
+}
+
+@available(iOS 26.0, *)
+extension AppleAIEngine {
+    func tidy(_ text: String, mode: TidyMode) async throws -> TidyResult {
+        switch mode {
+        case .summary:
+            let r = try await session("把使用者的筆記濃縮成最多 3 行重點，每行一句、不超過 30 字。").respond(to: text, generating: GenLines.self)
+            return TidyResult(mode: mode, lines: r.content.lines)
+        case .bullets:
+            let r = try await session("把使用者的筆記整理成條列重點，保留原本的資訊，不要加新內容。每點一句。").respond(to: text, generating: GenLines.self)
+            return TidyResult(mode: mode, lines: r.content.lines)
+        case .todos:
+            let r = try await session("""
+            從筆記裡找出使用者要做的事（交作業、買東西、聯絡人、準備器材…）。
+            title 用動詞開頭的短句；when 照抄筆記裡提到的日期或時間（例如「12/20」「下週五下午3點」），沒有就不填。沒有要做的事就給空清單。
+            """).respond(to: text, generating: GenTodoList.self)
+            return TidyResult(mode: mode, todos: r.content.items.map { TidyTodo(title: $0.title, when: $0.when) })
+        case .title:
+            let r = try await session("幫這則筆記取一個 15 字以內的標題，不要加引號。").respond(to: text, generating: GenTitle.self)
+            return TidyResult(mode: mode, title: r.content.title.trimmingCharacters(in: CharacterSet(charactersIn: " 「」\"")))
+        case .formal:
+            let r = try await session("把使用者的文字改寫成正式、有禮貌的書面語氣（適合寄給老師或客戶），保留所有資訊，不要加新內容。只輸出改寫後的文字。").respond(to: text)
+            return TidyResult(mode: mode, lines: [r.content])
+        }
+    }
+
+    func expandQuery(_ query: String) async throws -> [String] {
+        let r = try await session("""
+        使用者在自己的筆記 App 裡搜尋。給 5 到 8 個意思相近或相關的搜尋詞（同義詞、常見說法、英文、相關工具名稱），每個 1～4 個詞。
+        例：「調光技巧」→ 調色、LUT、達芬奇、Color grading、調色盤。
+        """).respond(to: "搜尋：\(query)", generating: GenTerms.self)
+        return r.content.terms
+    }
+
+    func weeklyLine(_ facts: String) async throws -> String {
+        let r = try await session("根據使用者這週的數字，用一句輕鬆、像朋友的口語給他一句總結或提醒，30 字以內，不要列數字清單。").respond(to: facts)
+        return r.content.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenLines {
+    @Guide(description: "每一行的內容")
+    var lines: [String]
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenTodoList {
+    @Guide(description: "要做的事，沒有就空清單")
+    var items: [GenTodo]
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenTodo {
+    @Guide(description: "動詞開頭的短句，例如「交期末報告」")
+    var title: String
+    @Guide(description: "筆記裡提到的日期或時間原文；沒有就不填")
+    var when: String?
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenTitle {
+    @Guide(description: "15 字以內的標題")
+    var title: String
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenTerms {
+    @Guide(description: "5 到 8 個相關搜尋詞")
+    var terms: [String]
 }
 
 @available(iOS 26.0, *)

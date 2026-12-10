@@ -53,4 +53,25 @@ final class AIUITests: XCTestCase {
         for _ in 0..<4 where !status.exists { app.swipeUp() }
         XCTAssertTrue(status.waitForExistence(timeout: 10), "設定頁沒有 AI 區段")
     }
+
+    /// B7：搜「調光」找不到字面相同的，但 AI（假引擎）擴充出 LUT → 「可能也是」列出那則筆記。
+    func testSemanticSearchSection() {
+        let tab = app.tabBars.buttons["今日"]
+        if tab.waitForExistence(timeout: 10) { tab.tap() }
+        let id = "LUT" + letters()
+        let f = el("today.input")
+        XCTAssertTrue(f.waitForExistence(timeout: 15))
+        f.tap()
+        f.typeText(id)
+        el("today.send").tap()
+        XCTAssertTrue(text("已存進").waitForExistence(timeout: 15))
+
+        app.buttons["搜尋全部"].firstMatch.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("調光")
+        XCTAssertTrue(text("可能也是").waitForExistence(timeout: 20), "沒有出現「可能也是・AI 找到」")
+        XCTAssertTrue(text(id).waitForExistence(timeout: 10), "AI 找到區沒有那則筆記")
+    }
 }

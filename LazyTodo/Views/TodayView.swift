@@ -73,6 +73,7 @@ struct TodayView: View {
                     inputBar
                     if clipboardPending { clipboardBanner }
                     if let toast { toastView(toast) }
+                    WeeklyReviewCard()
                     weekStrip
                     todoSection
                     projectDaySection
