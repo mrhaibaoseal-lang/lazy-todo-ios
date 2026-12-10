@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>A1 Muse 收件匣</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #2c2c2e}
+.k{font:600 11px/1 system-ui;padding:4px 7px;border-radius:6px;background:#2c2c2e;color:#d1d1d6;flex:none}
+.s{font:15px/1.35 -apple-system,system-ui,sans-serif;color:#f5f5f7;flex:1;margin:0}
+.u{font:600 13px/1 system-ui;color:#64a8ff;background:none;border:0;padding:10px 4px;min-height:44px}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#000;color:#f5f5f7;font-family:-apple-system,system-ui,'PingFang TC',sans-serif;padding:60px 20px 24px;display:flex;flex-direction:column;gap:18px;overflow:hidden">
+<div style="display:flex;justify-content:space-between;align-items:flex-end">
+<div><p style="margin:0;font-size:14px;color:#a1a1a6">12 月 10 日 星期四</p><h1 style="margin:2px 0 0;font-size:34px">今日</h1></div>
+</div>
+<div style="background:#0d1f36;border:1px solid #1f4a80;border-radius:18px;padding:16px 16px 6px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:10px;padding-bottom:10px">
+<div style="width:30px;height:30px;border-radius:9px;background:#1f4a80;display:flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#cfe3ff" stroke-width="2" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></div>
+<p style="margin:0;font-size:16px;font-weight:600;flex:1">Muse 剛幫你加了 3 件</p>
+<span style="font-size:12px;color:#9cc6ff">10 分鐘前</span>
+</div>
+<div class="row"><span class="k">待辦</span><p class="s">交分鏡給導演　明天 15:00</p><button class="u">復原</button></div>
+<div class="row"><span class="k">花費</span><p class="s">午餐 $120　餐飲</p><button class="u">復原</button></div>
+<div class="row"><span class="k">器材</span><p class="s">收音麥 → 《MV》器材單</p><button class="u">復原</button></div>
+</div>
+<div style="background:#1c1c1e;border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:10px">
+<p style="margin:0;font-size:13px;color:#a1a1a6">你在 Muse 說的話（示意）</p>
+<p style="margin:0;align-self:flex-end;background:#0a84ff;color:#fff;border-radius:16px 16px 4px 16px;padding:10px 12px;font-size:15px;max-width:85%">明天三點交分鏡，午餐吃了 120，MV 那個器材單加收音麥</p>
+<p style="margin:0;background:#2c2c2e;border-radius:16px 16px 16px 4px;padding:10px 12px;font-size:15px;max-width:85%">好，已在懶人待辦加了 1 件待辦、1 筆花費、1 樣器材。</p>
+</div>
+<div style="background:#1c1c1e;border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:6px">
+<p style="margin:0;font-size:16px;font-weight:600">今天要做</p>
+<p style="margin:0;font-size:15px;color:#d1d1d6">○ 導演課作業上傳</p>
+<p style="margin:0;font-size:15px;color:#d1d1d6">○ 買 SD 卡</p>
+</div>
+<p style="margin:0;font-size:13px;line-height:1.5;color:#a1a1a6">A2 問狀況、A4 開專案也是在 Muse 那邊說，App 這邊只會在這張卡看到結果。</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

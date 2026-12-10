@@ -116,3 +116,17 @@
 
 ## 建議模型
 - 一般功能開發 Sonnet；CI 卡關或架構問題用 Opus。
+
+- **2026-12-10 AI 功能規劃定案（全部要做）**：規格在 `正式版計畫.md` 最後一節「AI 功能」，草稿 https://claude.ai/artifact/TDxcNZpe5MbiRV1gPVHRDb （原始檔 `design/ai-features/`）。
+  - A 線（Muse）交給 Muse 橋接工作串（PR #22 那條），這裡不重做。
+  - B（iOS 26 Foundation Models 本機模型，不可用時退回規則）＋C（交給 Gemini 等再貼回，和課堂筆記 L3／L4 共用 `MarkdownImporter`／提示詞庫）分 4 個 PR，見規格最後「建議拆 PR」。
+  - 不要動設定頁的「連接」區段（Muse，`settings.muse`）與同步程式（RootView 回前景）；AI 開關放設定頁獨立「AI」區段。今日頁最上面留給 Muse 收件卡（A1，橋接 PR③），B6 回顧卡放在它下面。
+  - 使用者 iPhone 16 Plus，支援本機模型（要開 Apple Intelligence）。
+
+## AI 功能實作（2026-12-10，工作串「實作 App 的 AI 功能」，分支 claude/project-thread-9tby0c，PR #24：四段 commit 合成一個 PR，省 CI 等待）
+- 程式在 `LazyTodo/AI/`。`LocalAI.swift`：`AIFeature` 開關（UserDefaults `lazytodo.ai.<功能>`，預設開）、`LocalAI.status`（不可用原因）、`LocalAI.engine(for:)`（關掉或不可用回 nil → 呼叫端退回規則）、`AIEngine` protocol（每個 PR 加方法）、`AppleAIEngine`（`@Generable` 結構化輸出）、`FakeAIEngine`（測試；介面測試用 launch 環境變數 `LAZYTODO_FAKE_AI=1` 開）、`LocalAI.chunks` 長文切段。
+- FoundationModels 用 `-weak_framework` 弱連結（project.yml），部署目標仍 iOS 17。
+- 第①段：B 共用＋設定頁「AI」區段（`AISettingsSection`，插在「內容」下面，不碰 Muse 連接區段）；B1 `SmartSplit`＋`SmartSplitSheet`（今日輸入框、待辦輸入框單行；日期／重複／#清單／! 一律由規則從模型抄回的 phrase 解析，模型不換算日期）；B5 `VoiceInput`（iOS 26 SpeechAnalyzer，不支援就退回 SFSpeechRecognizer zh-TW；按住說話放開結束，文字放進輸入框讓使用者改完再送，不自動送出）。分享選單文字維持規則（擴充功能記憶體有限）。
+- 第②段：B4 `ReceiptReader`＋`ReceiptSheet`（今日輸入框左邊照片鈕改成選單「截圖存成筆記／收據記一筆」；清單編輯器的掃收據也走這裡；分享選單傳圖片可打開「這是收據」→ 照片存 App Group、檔名放 `PendingReceipts`，App 回前景時讀）。模型給的金額在 OCR 文字裡找不到就改用規則金額（防亂編）。和「要買」清單未勾的行相似 → 預設「順便打勾」，打勾的行 expenseID 連到這筆收據（不重記）。B3 `DrawerAI`：關鍵字沒把握（沒命中或同分）才問模型；今日頁存完補猜、回前景對最近一天沒分類的筆記補猜（問過的記在 `lazytodo.ai.drawerTried`）；只改「未分類」的，不蓋掉分享選單裡使用者選的抽屜。
+- 第③段：B2 `NoteTidy`＋`NoteTidySheet`（編輯器右上 ✨、PDF 內頁 ⋯ →「AI 整理」；結果是新區塊種類 `.aiSummary`，插在筆記最上面，`AISummaryBlockView` 可收起，抓到的待辦放 children（用 `.bullet` 不用 `.todo`，免得被購物清單邏輯當清單行；`checked`＝已加入、`url`＝日期原文給 DateParser）；PDF 的整理結果另存一則新筆記；模型不可用時只剩「抓出有日期的句子」）。B7 `SearchAllView`「可能也是・AI 找到」（停打 0.7 秒才問）。B6 `WeeklyReview`＋`WeeklyReviewCard`（今日頁輸入框／提示下面、週條上面；週日出現、週一只有週日沒看過才出現；✕ 收起本週不再出現；模型只寫一句話，給它的只有數字）。
+- 第④段：C1 `Handoff`＋`HandoffSheet`（筆記 ⋯、PDF ⋯、專案 ⋯「交給 AI」；選提示詞 → 自動複製「提示詞＋內容」→ Gemini／ChatGPT 用網址開、Muse／其他走系統分享選單附原檔，檔名「<標題> <M-d>」；記下 `lazytodo.ai.handoff`）。C2 `PasteBackSheet`＋`MarkdownImporter`＋`ReplyPlan`：30 分鐘內剪貼簿換了（不先讀內容，避免一直跳「允許貼上」）→ 編輯器回前景／打開時直接問；今日頁出「AI 的回覆回來了？」橫幅；專案頁回前景也問。分類：有日期→待辦、`- [ ]`→勾選、表格、鏡頭表→另存「<標題> 分鏡表」筆記、「## 器材」底下→`.gear`（器材庫有的連過去，沒有＝要買，已在單子上的跳過）、其餘→筆記最下面（前面加「AI 回覆・M/d」小標）。課堂筆記 L4 請直接用 `MarkdownImporter.parse`／`ReplyPlan.make`。C3 `PromptTemplate`（SwiftData，已加進 schema 與備份）＋`PromptLibraryView`（設定 → AI → 提示詞庫），內建 5 個只在第一次放進去（`lazytodo.prompts.seeded`），代入 `PromptFill`。C4 器材單上方「問 AI 要帶什麼」：預選「列器材清單」、補地點／人數，貼回時清單行都當器材。

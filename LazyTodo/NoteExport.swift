@@ -121,6 +121,10 @@ enum NoteExport {
                     text((b.checked ? "☑︎  " : "☐  ") + b.text, font: body, color: b.checked ? .gray : .black, indent: indent)
                 case .callout:
                     text("💡 " + b.text, font: body, color: .darkGray, indent: indent)
+                case .aiSummary:
+                    text("✨ " + b.text, font: .systemFont(ofSize: 12, weight: .semibold), color: .darkGray, indent: indent)
+                    if !b.body.isEmpty { text(b.body, font: body, color: .darkGray, indent: indent + 14) }
+                    for c in b.children { text((c.checked ? "☑︎  " : "☐  ") + c.text, font: body, color: .darkGray, indent: indent + 14) }
                 case .toggle:
                     text("▸ " + b.text, font: .systemFont(ofSize: 12, weight: .semibold), indent: indent)
                     text(b.body, font: body, indent: indent + 14)
