@@ -23,6 +23,7 @@ struct InsertPanel: View {
             Item(id: "h1", name: "大標題", icon: "textformat.size.larger", type: .h1, keywords: "標題 h1 大"),
             Item(id: "h2", name: "小標題", icon: "textformat.size", type: .h2, keywords: "標題 h2 小"),
             Item(id: "todo", name: "勾選清單", icon: "checkmark.circle", type: .todo, keywords: "勾選 待辦 todo check"),
+            Item(id: "gear", name: "器材", icon: "camera", type: .gear, keywords: "器材 器材單 裝箱 借 租 gear"),
             Item(id: "bullet", name: "項目清單", icon: "list.bullet", type: .bullet, keywords: "清單 項目 list"),
             Item(id: "toggle", name: "收合段落", icon: "chevron.right.square", type: .toggle, keywords: "收合 摺疊 toggle"),
             Item(id: "callout", name: "提示框", icon: "lightbulb", type: .callout, keywords: "提示 底色 callout"),

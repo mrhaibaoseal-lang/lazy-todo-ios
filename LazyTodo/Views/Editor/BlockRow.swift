@@ -13,6 +13,7 @@ struct BlockRow: View {
     var onRecognize: () -> Void = {}
     @State private var showIconPicker = false
     @State private var editPrice = false
+    @State private var editGear = false
     @Environment(\.shoppingList) private var shopping
     @Environment(\.modelContext) private var context
     // 不在每一行各掛一個 @Query（每打一字就全部重查，會卡）；要用時才查
@@ -32,6 +33,7 @@ struct BlockRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .sheet(isPresented: $showIconPicker) { IconPickerSheet { block.icon = $0 } }
             .sheet(isPresented: $editPrice) { PriceEditSheet(block: $block) }
+            .sheet(isPresented: $editGear) { GearEditSheet(block: $block) }
             .sheet(item: $openProject) { p in NavigationStack { ProjectDetailView(project: p) }.preferredColorScheme(.dark) }
         if Self.menuTypes.contains(block.type) {
             base.contextMenu { menuItems }
@@ -110,6 +112,13 @@ struct BlockRow: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+        case .gear:
+            HStack(alignment: .center, spacing: 8) {
+                GearStatusButton(block: $block)
+                IconView(ref: GearGroup.icon((block.gear ?? GearInfo()).resolvedGroup(block.text)), size: 18)
+                field("器材名稱", color: (block.gear?.status ?? "need") == "need" ? .white : Theme.secondary)
+                GearTagMenu(block: $block) { editGear = true }
             }
         case .bullet:
             HStack(alignment: .top, spacing: 10) {

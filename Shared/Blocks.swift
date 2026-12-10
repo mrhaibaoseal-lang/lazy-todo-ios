@@ -3,6 +3,7 @@ import SwiftData
 
 enum BlockType: String, Codable, CaseIterable {
     case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image, cameraPlan, storyboard
+    case gear                     // 器材單一行
     case scene, action, character, dialogue, transition
 }
 
@@ -147,8 +148,12 @@ struct NoteTemplate: Identifiable {
         NoteTemplate(id: "shoot", name: "拍片企劃", icon: "emoji:clapper", summary: "拍攝日期、器材單、機位、分鏡",
                      drawerNames: ["拍片"]) {
             [Block(.h2, text: "拍攝日期"), Block(.text),
-             Block(.h2, text: "器材單"), Block(.todo), Block(.todo), Block(.todo),
+             Block(.h2, text: "器材單"), Block.gearLine(), Block.gearLine(), Block.gearLine(),
              Block(.h2, text: "機位與分鏡"), Block(.text)]
+        },
+        NoteTemplate(id: "gear", name: "器材單", icon: "emoji:movie_camera", summary: "要帶／已裝箱／帶回，借租押金自動記帳",
+                     drawerNames: ["拍片"]) {
+            [Block.gearLine(), Block.gearLine(), Block.gearLine()]
         },
         NoteTemplate(id: "script", name: "劇本", icon: "emoji:memo", summary: "場景、動作、角色、對白，按 Enter 自動換格式",
                      drawerNames: ["拍片"], isScript: true) {
@@ -273,4 +278,13 @@ extension Array where Element == Block {
 
     /// 攤平（含子頁面裡的）。
     var flattened: [Block] { flatMap { [$0] + $0.children.flattened } }
+}
+
+extension Block {
+    /// 器材單的空白一行。
+    static func gearLine(_ name: String = "") -> Block {
+        var b = Block(.gear, text: name)
+        b.gear = GearInfo()
+        return b
+    }
 }

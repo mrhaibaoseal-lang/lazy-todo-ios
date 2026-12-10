@@ -55,7 +55,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                             // 把手：點一下出選單（改格式、移動、刪除），按住拖曳排序
                             Menu {
                                 let bt = blocks.first { $0.id == id }?.type ?? .text
-                                let isText = ![.image, .cameraPlan, .storyboard, .divider, .link, .noteRef, .table, .subpage].contains(bt)
+                                let isText = ![.image, .cameraPlan, .storyboard, .divider, .link, .noteRef, .table, .subpage, .gear].contains(bt)
                                 if !isText {
                                     EmptyView()
                                 } else if isScript {
@@ -282,6 +282,13 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
             blocks[i].type = .text
             return
         }
+        if cur.type == .gear {
+            // 連到支出／待辦的器材行不變成文字（要刪請用把手選單）
+            if let g = cur.gear, g.expenseID != nil || g.depositExpenseID != nil || g.todoID != nil { return }
+            blocks[i].type = .text
+            blocks[i].gear = nil
+            return
+        }
         guard i > 0 else { return }
         let prev = blocks[i - 1]
         let textual: Set<BlockType> = [.h1, .h2, .text, .todo, .bullet, .callout, .toggle,
@@ -337,6 +344,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     private func nextType(after t: BlockType) -> BlockType {
         switch t {
         case .todo: return .todo
+        case .gear: return .gear
         case .bullet: return .bullet
         case .scene: return .action
         case .action: return .action
@@ -396,7 +404,11 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
         if let nl = new.firstIndex(of: "\n") {
             let head = String(new[..<nl])
             let tail = String(new[new.index(after: nl)...]).replacingOccurrences(of: "\n", with: " ")
-            if (type == .todo || type == .bullet) && head.isEmpty && tail.isEmpty {
+            if (type == .todo || type == .bullet || type == .gear) && head.isEmpty && tail.isEmpty {
+                if type == .gear, let g = blocks[i].gear, g.expenseID != nil || g.depositExpenseID != nil || g.todoID != nil {
+                    return   // 已經連到支出／待辦的器材行不要直接變成文字
+                }
+                blocks[i].gear = nil
                 blocks[i].type = .text   // 空的清單項目再按 Enter：跳出清單
                 blocks[i].text = ""
                 return
@@ -544,6 +556,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
         if type == .table { nb.rows = [["", ""], ["", ""]] }
         if type == .cameraPlan { nb.plan = CameraPlan() }
         if type == .storyboard { nb.frames = (0..<3).map { _ in StoryFrame() } }
+        if type == .gear { nb.gear = GearInfo() }
         place([nb])
         if type != .divider && type != .table && type != .link && type != .cameraPlan && type != .storyboard {
             let nid = nb.id

@@ -37,6 +37,10 @@ struct NoteEditorView: View {
     @State private var showScan = false
     @State private var receiptDraft: ExpenseDraft?
     @FocusState private var addLineFocused: Bool
+    // 器材單
+    @State private var gearFilter: String?
+    @State private var showGearPick = false
+    @State private var showGearLibrary = false
 
     struct BlockRef: Identifiable { let id: UUID }
 
@@ -80,8 +84,11 @@ struct NoteEditorView: View {
         // 打字時只改畫面；停 0.5 秒才寫進資料庫（並存備份草稿），不會每個字都重畫整個 App
         .onChange(of: blocks) { old, new in
             syncMoney(old, new)
+            syncGear(old, new)
             scheduleSave()
         }
+        .sheet(isPresented: $showGearPick) { GearPickSheet { addGear($0) } }
+        .sheet(isPresented: $showGearLibrary) { GearLibraryView() }
         .sheet(item: $pricePrompt) { r in
             PriceEditSheet(block: blockBinding(r.id), title: "買了！花多少？")
         }
@@ -281,6 +288,10 @@ struct NoteEditorView: View {
                     .accessibilityIdentifier("editor.title")
             }
             chips
+            if hasGear {
+                GearSummaryCard(lines: blocks.gearLines, filter: $gearFilter,
+                                onLibrary: { showGearLibrary = true }, onKit: { showGearPick = true })
+            }
             if isShopping {
                 ListTotalsCard(totals: listTotals, budget: note.project?.budget, budgetSpent: projectSpent,
                                categories: listCategories, filter: $listFilter, showBought: $showBought,
@@ -448,8 +459,12 @@ struct NoteEditorView: View {
     }
 
     private var hiddenIDs: Set<UUID> {
-        guard isShopping else { return [] }
-        return Set(blocks.filter { b in
+        var out = Set<UUID>()
+        if let f = gearFilter {
+            out.formUnion(blocks.filter { $0.type == .gear && ($0.gear?.status ?? "need") != f }.map(\.id))
+        }
+        guard isShopping else { return out }
+        return out.union(blocks.filter { b in
             guard b.type == .todo else { return false }
             if b.checked && !showBought { return true }
             if let f = listFilter, lineCategory(b) != f { return true }
@@ -577,6 +592,40 @@ struct NoteEditorView: View {
         d.receiptPhoto = name
         d.kind = "receipt"
         receiptDraft = d
+    }
+
+    // MARK: - 器材單（M2）
+
+    private var hasGear: Bool { blocks.contains { $0.type == .gear } }
+
+    private func syncGear(_ old: [Block], _ new: [Block]) {
+        guard loaded, !deleted, !note.isGone, old.contains(where: { $0.type == .gear }) || hasGear else { return }
+        let out = GearOps.sync(old: old, new: new, note: note, in: context)
+        if out != new { blocks = out }
+    }
+
+    /// 帶入套組／器材：加在最後一個器材行後面。
+    private func addGear(_ lines: [Block]) {
+        guard !lines.isEmpty else { return }
+        let existing = Set(blocks.gearLines.compactMap { $0.gear?.itemID })
+        let fresh = lines.filter { $0.gear?.itemID == nil || !existing.contains($0.gear!.itemID!) }
+        if let last = blocks.lastIndex(where: { $0.type == .gear }) {
+            // 空白的器材行先用掉
+            var rest = fresh
+            var i = 0
+            while i < blocks.count, !rest.isEmpty {
+                if blocks[i].type == .gear, blocks[i].text.isEmpty, blocks[i].gear?.itemID == nil {
+                    let keep = blocks[i].id
+                    blocks[i] = rest.removeFirst()
+                    blocks[i].id = keep
+                }
+                i += 1
+            }
+            let at = (blocks.lastIndex(where: { $0.type == .gear }) ?? last) + 1
+            blocks.insert(contentsOf: rest, at: min(at, blocks.count))
+        } else {
+            blocks.append(contentsOf: fresh)
+        }
     }
 
     // MARK: - 被哪些筆記引用

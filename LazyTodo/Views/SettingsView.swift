@@ -20,6 +20,8 @@ struct SettingsView: View {
     @State private var exporting = false
     @State private var importingBackup = false
     @State private var backupMessage: String?
+    @State private var showSpend = false
+    @State private var showGear = false
 
     var body: some View {
         NavigationStack {
@@ -29,6 +31,12 @@ struct SettingsView: View {
                         DrawerManagerView()
                     } label: {
                         IconLabel(title: "管理抽屜", ref: IconRef.emoji("bookmark_tabs"))
+                    }
+                    Button { showSpend = true } label: {
+                        IconLabel(title: "花費與預算", ref: IconRef.emoji("money_bag"))
+                    }
+                    Button { showGear = true } label: {
+                        IconLabel(title: "器材庫", ref: IconRef.emoji("movie_camera"))
                     }
                     NavigationLink {
                         ArchivedNotesView()
@@ -122,6 +130,8 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("設定")
+            .sheet(isPresented: $showSpend) { SpendView() }
+            .sheet(isPresented: $showGear) { GearLibraryView() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }

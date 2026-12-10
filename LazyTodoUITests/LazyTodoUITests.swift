@@ -277,6 +277,23 @@ final class LazyTodoUITests: XCTestCase {
         XCTAssertTrue(text(item).waitForExistence(timeout: 10), "勾掉清單那行，花費頁沒有出現那筆支出")
         app.buttons["完成"].firstMatch.tap()
     }
+
+    func testGearLibraryAddItem() {
+        goTab("今日")
+        let gear = app.buttons["設定"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 10))
+        gear.tap()
+        let lib = app.buttons["器材庫"].firstMatch
+        XCTAssertTrue(lib.waitForExistence(timeout: 10), "設定頁沒有器材庫")
+        lib.tap()
+        let add = el("gearLibrary.add")
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let name = uniq("Rode")
+        type(name, into: "gearItem.name")
+        el("gearItem.save").tap()
+        XCTAssertTrue(text(name).waitForExistence(timeout: 10), "新增的器材沒出現在器材庫")
+    }
 }
 
 private extension XCUIElement {

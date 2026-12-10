@@ -189,7 +189,7 @@ enum GearGroup {
 /// 器材單一行（`.gear` 區塊）的資料。
 struct GearInfo: Codable, Equatable {
     var itemID: UUID? = nil
-    var group: String = "攝影"
+    var group: String = ""             // 空＝依名稱自動猜（攝影／收音／燈光／其他）
     var status: String = "need"        // need（要帶）／packed（已裝箱）／back（收工帶回）
     var ownership: String = "own"      // own（自己）／borrow（借）／rent（租）／buy（要買）
     var lender: String = ""
@@ -208,7 +208,7 @@ struct GearInfo: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         itemID = try c.decodeIfPresent(UUID.self, forKey: .itemID)
-        group = try c.decodeIfPresent(String.self, forKey: .group) ?? "攝影"
+        group = try c.decodeIfPresent(String.self, forKey: .group) ?? ""
         status = try c.decodeIfPresent(String.self, forKey: .status) ?? "need"
         ownership = try c.decodeIfPresent(String.self, forKey: .ownership) ?? "own"
         lender = try c.decodeIfPresent(String.self, forKey: .lender) ?? ""
@@ -221,6 +221,8 @@ struct GearInfo: Codable, Equatable {
         expenseID = try c.decodeIfPresent(UUID.self, forKey: .expenseID)
         depositExpenseID = try c.decodeIfPresent(UUID.self, forKey: .depositExpenseID)
     }
+
+    func resolvedGroup(_ name: String) -> String { group.isEmpty ? GearGroup.guess(name) : group }
 
     var rentTotal: Int { ownership == "rent" ? max(0, rentPerDay) * max(1, rentDays) : 0 }
     var isBorrowedOrRented: Bool { ownership == "borrow" || ownership == "rent" }

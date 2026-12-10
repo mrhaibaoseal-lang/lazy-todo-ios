@@ -112,6 +112,11 @@ enum NoteExport {
                     text(b.text, font: body, indent: indent)
                 case .bullet:
                     text("•  " + b.text, font: body, indent: indent)
+                case .gear:
+                    let g = b.gear ?? GearInfo()
+                    let mark = g.status == "packed" ? "📦  " : (g.status == "back" ? "☑︎  " : "☐  ")
+                    let tag = g.ownership == "own" ? "" : "（\(GearInfo.ownershipName(g.ownership))\(g.lender.isEmpty ? "" : "・" + g.lender)）"
+                    text(mark + b.text + tag, font: body, indent: indent)
                 case .todo:
                     text((b.checked ? "☑︎  " : "☐  ") + b.text, font: body, color: b.checked ? .gray : .black, indent: indent)
                 case .callout:

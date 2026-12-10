@@ -129,3 +129,40 @@ final class MoneyParserTests: XCTestCase {
         XCTAssertEqual(f.price, 10)
     }
 }
+
+final class GearInfoTests: XCTestCase {
+    func testDecodesEmptyAndOldData() throws {
+        let g = try JSONDecoder().decode(GearInfo.self, from: Data("{}".utf8))
+        XCTAssertEqual(g.status, "need")
+        XCTAssertEqual(g.ownership, "own")
+        XCTAssertEqual(g.rentDays, 1)
+    }
+
+    func testRentTotalOnlyWhenRenting() {
+        var g = GearInfo()
+        g.rentPerDay = 800; g.rentDays = 2
+        XCTAssertEqual(g.rentTotal, 0)
+        g.ownership = "rent"
+        XCTAssertEqual(g.rentTotal, 1600)
+        XCTAssertTrue(g.isBorrowedOrRented)
+    }
+
+    func testGroupGuess() {
+        XCTAssertEqual(GearInfo().resolvedGroup("Rode 麥克風"), "收音")
+        XCTAssertEqual(GearInfo().resolvedGroup("Aputure 300d 燈"), "燈光")
+        XCTAssertEqual(GearInfo().resolvedGroup("FX3 相機"), "攝影")
+        var g = GearInfo(); g.group = "其他"
+        XCTAssertEqual(g.resolvedGroup("麥克風"), "其他")
+    }
+
+    func testGearBlockRoundTrip() throws {
+        var b = Block.gearLine("FX3")
+        b.gear?.ownership = "borrow"
+        b.gear?.lender = "阿明"
+        let data = try JSONEncoder().encode([b])
+        let back = try JSONDecoder().decode([Block].self, from: data)
+        XCTAssertEqual(back.first?.type, .gear)
+        XCTAssertEqual(back.first?.gear?.lender, "阿明")
+        XCTAssertNil(back.first?.fresh().gear?.todoID)
+    }
+}
