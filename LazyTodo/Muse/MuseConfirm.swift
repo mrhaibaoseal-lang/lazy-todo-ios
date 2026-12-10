@@ -23,7 +23,7 @@ struct MusePendingConfirm: Codable, Identifiable, Equatable {
 enum MuseConfirm {
     static let key = "lazytodo.muse.awaitingConfirm"
     static let maxKept = 100
-    static let deleteActions: Set<String> = ["todo_delete", "note_delete", "milestone_delete"]
+    static let deleteActions: Set<String> = ["todo_delete", "note_delete", "milestone_delete", "expense_delete"]
 
     nonisolated static func reasonText(_ reason: String) -> String {
         switch reason {
@@ -102,6 +102,14 @@ enum MuseConfirm {
             guard let m = MuseStore.milestone(tid, context), !m.isGone else { return nil }
             return ["title": m.title, "date": MuseDate.format(m.date, hasTime: m.hasTime)]
         }
+        if action.hasPrefix("expense_") {
+            guard let e = MuseStore.expense(tid, context) else { return nil }
+            return ["title": e.title, "amount": String(e.amount)]
+        }
+        if action.hasPrefix("gear_") {
+            guard let g = MuseStore.gear(tid, context) else { return nil }
+            return ["name": g.name]
+        }
         return nil
     }
 
@@ -113,6 +121,8 @@ enum MuseConfirm {
         if action.hasPrefix("note_"), let n = MuseStore.note(tid, context) { return n.headline }
         if action.hasPrefix("project_"), let p = MuseStore.project(tid, context) { return p.name }
         if action.hasPrefix("milestone_"), let m = MuseStore.milestone(tid, context) { return m.title }
+        if action.hasPrefix("expense_"), let e = MuseStore.expense(tid, context) { return "\(e.title) $\(e.amount)" }
+        if action.hasPrefix("gear_"), let g = MuseStore.gear(tid, context) { return g.name }
         return item.label ?? ""
     }
 

@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import SwiftData
+import UIKit
 
 /// App token 存在 Keychain（只在這支手機，不進備份、不進 repo）。
 enum MuseKeychain {
@@ -158,16 +159,23 @@ final class MuseSync: ObservableObject {
         var records: [MuseRecord] = []
         var waiting: [MusePendingConfirm] = []
         var touched = Set<UUID>()
+        var results: [String: MuseApply.Report] = [:]
         for item in items where !applied.contains(item.id) {
             if let why = MuseConfirm.reason(for: item, in: context, touched: touched) {
                 // 刪除、一次改很多、整篇換內容、你改過的：先放今日頁等你按
                 waiting.append(MuseConfirm.pending(item, reason: why, in: context))
-            } else if let o = MuseApply.apply(item, in: context) {
+                results[item.id] = MuseApply.Report(status: "awaitingConfirm", detail: "等使用者在 App 裡按確認（\(MuseConfirm.reasonText(why))）")
+                applied.insert(item.id)
+                continue
+            }
+            let (o, report) = MuseApply.applyReporting(item, in: context)
+            if let o {
                 let r = MuseActivity.record(o)
                 records.append(r)
                 names.append(r.line)
                 if let t = o.targetID { touched.insert(t) }
             }
+            results[item.id] = report
             applied.insert(item.id)
         }
         try? context.save()
@@ -180,12 +188,28 @@ final class MuseSync: ObservableObject {
             await ReviewScheduler.reschedule(context)
         }
 
-        let body = try JSONEncoder().encode(["ids": items.map(\.id)])
+        // 每一筆的結果（成功／找不到／重複…）也回報給 Worker，Muse 用 lazytodo_inbox_status 看得到
+        let body = try JSONEncoder().encode(AckBody(ids: items.map(\.id), results: results))
         _ = try await request("POST", "/api/ack", body: body)
         // ack 成功：這批不用再記
         let acked = Set(items.map(\.id))
         defaults.set(Array(applied.subtracting(acked)), forKey: Key.applied)
         return names
+    }
+
+    private struct AckBody: Encodable {
+        var ids: [String]
+        var results: [String: MuseApply.Report]
+    }
+
+    /// App 切到背景時再上傳一次快照（使用者在 App 裡改的東西，Muse 不用等下次打開才看得到）。
+    func uploadSnapshotOnLeave(context: ModelContext) {
+        guard isConnected, !syncing else { return }
+        Task { @MainActor in
+            let bg = UIApplication.shared.beginBackgroundTask(withName: "muse.snapshot")
+            defer { UIApplication.shared.endBackgroundTask(bg) }
+            try? await self.uploadSnapshot(context: context)
+        }
     }
 
     private func uploadSnapshot(context: ModelContext) async throws {

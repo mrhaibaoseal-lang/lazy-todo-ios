@@ -56,6 +56,12 @@ struct MuseInboxItem: Codable, Identifiable, Equatable {
     var expect: [String: String]?
     /// 誰送的：muse／claude
     var source: String?
+    // note／checklist 帶 due 時要不要另外建一件待辦（預設要）
+    var makeTodo: Bool?
+    // 課程專案設定（project_edit）
+    var classSlots: String?
+    var geminiURL: String?
+    var termStart: String?
 }
 
 struct MuseInboxResponse: Codable {

@@ -10,7 +10,9 @@ enum TodoOps {
         todo.doneAt = done ? Date() : nil
         if done, todo.rule.isRepeating, !todo.repeatSpawned {
             todo.repeatSpawned = true
-            spawnNext(from: todo, in: context)
+            todo.spawnedNextID = spawnNext(from: todo, in: context)?.id
+        } else if !done, todo.repeatSpawned {
+            reclaimNext(of: todo, in: context)
         }
         try? context.save()
         WidgetSync.refresh(context)
@@ -18,12 +20,33 @@ enum TodoOps {
     }
 
     /// 重複待辦：產生下一次（日期往後推，推到今天或以後）。
+    /// 誤勾後取消：剛產生的下一次如果還沒被動過（沒完成、標題備註沒改、子項目沒勾），就收回，之後再勾會重新產生。
+    /// 已經動過的下一次留著（使用者可能已經在用了）。
     @MainActor
-    private static func spawnNext(from t: TodoItem, in context: ModelContext) {
+    static func reclaimNext(of todo: TodoItem, in context: ModelContext) {
+        guard let nid = todo.spawnedNextID else { return }
+        var d = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.id == nid })
+        d.fetchLimit = 1
+        guard let next = (try? context.fetch(d))?.first else {
+            // 下一次已經被刪掉了：當作沒產生過
+            todo.repeatSpawned = false
+            todo.spawnedNextID = nil
+            return
+        }
+        guard !next.isGone, !next.isDone, next.title == todo.title, next.notes == todo.notes,
+              !next.subtasks.contains(where: \.done) else { return }
+        context.delete(next)
+        todo.repeatSpawned = false
+        todo.spawnedNextID = nil
+    }
+
+    @MainActor
+    @discardableResult
+    private static func spawnNext(from t: TodoItem, in context: ModelContext) -> TodoItem? {
         let cal = Calendar.current
         let startToday = cal.startOfDay(for: Date())
         var base = t.dueDate ?? startToday
-        guard var next = t.rule.next(after: base) else { return }
+        guard var next = t.rule.next(after: base) else { return nil }
         var guardCount = 0
         while next < startToday, guardCount < 400, let n = t.rule.next(after: next) {
             next = n
@@ -41,6 +64,7 @@ enum TodoOps {
         copy.sourceNoteID = t.sourceNoteID
         copy.showInCalendar = t.showInCalendar
         context.insert(copy)
+        return copy
     }
 
     @MainActor

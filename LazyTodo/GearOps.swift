@@ -133,7 +133,7 @@ enum GearOps {
     /// 器材單缺的東西（要買）→ 加到「要買」抽屜的清單（沒有就建一則「要買的器材」）。
     static func addToShopping(_ name: String, price: Int? = nil, in ctx: ModelContext) -> Note {
         let drawers = (try? ctx.fetch(FetchDescriptor<Drawer>())) ?? []
-        let buy = drawers.first { $0.name == "要買" }
+        let buy = drawers.with(.shopping)
         let all = (try? ctx.fetch(FetchDescriptor<Note>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
         let target = all.first { $0.drawer?.id == buy?.id && buy != nil && $0.headline == "要買的器材" && !$0.archived }
         let note: Note
