@@ -22,6 +22,7 @@ struct BlockRow: View {
     }
     @State private var openProject: Project?
     @Environment(\.openURL) private var openLink
+    @Environment(\.noteAudioFile) private var noteAudio
 
     /// 有文字輸入框的區塊不掛長按選單：長按要留給系統的選字、貼上（格式、移動、刪除改由右邊的把手選單做）。
     /// 只有圖片、機位圖、分隔線、引用這種「沒有打字的地方」的區塊才掛長按選單。
@@ -76,6 +77,18 @@ struct BlockRow: View {
             .padding(.horizontal, (block.highlight ?? false) ? 4 : 0)
             .background((block.highlight ?? false) ? Color.yellow.opacity(0.28) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 4))
+            // 課堂筆記：有 [12:34] 時間標籤的行，旁邊出現 ▶ 跳到錄音那一秒
+            if let file = noteAudio, let t = TimeTag.first(in: block.text) {
+                Button { ClassAudioPlayer.shared.play(file: file, at: t) } label: {
+                    Label(TimeTag.format(t), systemImage: "play.fill")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Color.orange.opacity(0.15), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("timeTag.play")
+            }
             // 文字裡有網址：旁邊出現一個可以點開的連結按鈕
             if let u = LinkTools.firstURL(in: block.text) {
                 Button { openLink(u) } label: {
@@ -121,6 +134,8 @@ struct BlockRow: View {
             }
         case .aiSummary:
             AISummaryBlockView(block: $block)
+        case .audio:
+            AudioBlockView(block: $block, onDelete: onDelete)
         case .gear:
             HStack(alignment: .center, spacing: 8) {
                 GearStatusButton(block: $block)

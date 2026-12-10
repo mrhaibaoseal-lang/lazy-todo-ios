@@ -57,7 +57,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                             // 把手：點一下出選單（改格式、移動、刪除），按住拖曳排序
                             Menu {
                                 let bt = blocks.first { $0.id == id }?.type ?? .text
-                                let isText = ![.image, .icon, .cameraPlan, .storyboard, .divider, .link, .noteRef, .table, .subpage, .gear].contains(bt)
+                                let isText = ![.image, .icon, .cameraPlan, .storyboard, .divider, .link, .noteRef, .table, .subpage, .gear, .audio].contains(bt)
                                 if !isText {
                                     EmptyView()
                                 } else if isScript {

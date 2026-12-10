@@ -78,11 +78,21 @@
   - 不要加新功能；改完 push PR，CI 過就合併發佈（使用者已同意）。
 - **排版做完後**：加雲端自動測試（macOS runner 的 iPhone 模擬器跑 XCUITest：新增筆記、打字、完成／返回後內容還在、刪除不閃退、長按選單、日期表；加 DateParser／ScheduleDiff／TodoInput 單元測試），測試沒過不發佈。使用者同意排在排版之後。
 
-## 課堂筆記 × AI 整理（2026-12-10 規劃定案，還沒實作）
-- 規格：`正式版計畫.md` 最後一節；草稿 https://claude.ai/artifact/M2bsDNVKpbphQQ3vbLwkKh ，原始檔 `design/class-ai/`。
-- 重點：使用者有 Gemini Pro，每門課在 Gemini 有筆記本，習慣錄音＋拍簡報丟進去。App 只負責收素材（背景錄音必做、拍簡報記時間、★重點）、用好檔名送進 Gemini、把整理結果貼回來變筆記，作業／考試日期變待辦。不做 App 內 AI 問答；API 金鑰是之後的選配。
-- 建議拆 3 個 PR（見計畫）。錄音核心需要較多實機驗證，建議用 Opus 做第 1 個 PR，其餘 Sonnet。
-- 另有「購物清單與記帳」規劃串，兩者不重疊。
+## 課堂筆記 × AI 整理（2026-12-10 實作，工作串「實作課堂筆記錄音與 AI 整理」，三段合成一個 PR 省 CI）
+- 規格：`正式版計畫.md`「課堂筆記 × AI 整理」；草稿 https://claude.ai/artifact/M2bsDNVKpbphQQ3vbLwkKh （`design/class-ai/`）。
+- 程式在 `LazyTodo/Class/`、`ClassShared/`（App＋小工具都編譯）、`Shared/ClassModels.swift`。
+  - `ClassRecorder`：AVAudioRecorder，`.playAndRecord`＋`.mixWithOthers`（別的 App 放聲音不會停，但會被錄進去），Info.plist `UIBackgroundModes=audio`。每 5 分鐘切一段 `Audio/<上課id>/seg-NNN.m4a`；來電中斷→收好這段，結束後自動接著錄；上課狀態存 UserDefaults `lazytodo.class.session`，App 被殺重開會重算已錄秒數（最後一段可能沒寫完就跳過），今日頁顯示「上課錄音暫停中」可繼續或下課。下課：`AudioStore.merge`（先 passthrough，不行再 AppleM4A）接成 `Audio/<上課id>.m4a`，接不起來就保留分段（一段一個音訊區塊）。
+  - 時間點 `ClassMark`（photo／star／text，秒數＝錄音時間）。即時動態 `ClassActivityAttributes`（`NSSupportsLiveActivities`）：計時、★ 重點（`ClassStarIntent`，LiveActivityIntent → 寫 App Group `lazytodo.class.pendingStars`，錄音每半秒收）、拍簡報（`lazytodo://class/camera`）。
+  - 入口：今日頁右上角學士帽、課程專案頁「上課（錄音）」、`lazytodo://class`、控制中心按鈕 `ClassControl`（iOS 18）、捷徑「上課」`StartClassIntent`／「標重點」（可綁動作按鈕）。
+  - 課程（`Project` kind course）新欄位：`classSlots`（「1 09:10-12:00;3 13:10-15:00」）、`geminiURL`、`termStart`（第 1 週）。在「編輯專案」設定；按上課時依時段自動選課（提早 20 分、延後 10 分都算）。
+  - L2 `ClassNoteBuilder`：筆記「<課名> 12/9 第 N 週」（沒設第 1 週就「第 N 堂」），掛課程專案；`.audio` 區塊（`url`＝檔名、`audioMarks`、`duration`、`week`）＋「時間軸」（`[mm:ss] 簡報 n`＋圖片區塊（`body`＝OCR，可搜尋）、★ 重點、打的字）。`convertedToTodo=true`：標題的上課日不會被當成期限。
+  - `AudioBlockView`：播放、進度條白線簡報／黃線重點、點了跳、±15 秒、倍速、「交給 AI 整理」、⋯（本機轉文字、分享錄音檔、刪除錄音只留筆記）。`ClassAudioPlayer` 全 App 一個；任何文字行有 `[12:34]` 會出 ▶ 膠囊，點了播；編輯器底部玻璃迷你播放器。
+  - L3 `Handoff.classPayload`：檔名「導演分析課 W13 12-09.m4a」「… 簡報1.jpg」；文字＝我記的時間點＋簡報 OCR＋逐字稿。`HandoffSheet` 課堂區段：錄音／照片各自勾、①複製提示詞＋分享檔案、②打開課程 Gemini 筆記本、只複製文字。內建提示詞「整理成課堂筆記」改成帶 `[分:秒]` 和「## 作業與考試 / - 項目｜M/D｜補充」（使用者沒改過的舊版會自動換，`lazytodo.prompts.classV2`）。課堂的交給紀錄 24 小時內回來都會問要不要貼回（一般 30 分鐘）。
+  - L4 `ClassReply.dues`：只抓「作業與考試」那段（也吃表格）→ 待辦（清單「學校」，沒有就建）；考試另外加「複習：…」（考前 3 天）、提醒前 7／1 天、課程日期表里程碑。貼回預設放最上面（錄音下面、原時間軸上面），`PasteBackTarget.insertAtTop`。筆記 ⋯ 也有「貼上 AI 整理」。
+  - 選配 `ClassTranscriber`：iOS 26 SpeechAnalyzer（檔案分塊餵）／舊系統 SFSpeech 本機辨識（不支援就不做，不上傳）→ 收合段落「逐字稿（本機轉文字）」。設定 → AI 顯示繁中支援；設定 → 內容顯示「上課錄音用量」。永久刪除筆記時會清掉錄音檔。
+- 測試：`LazyTodoTests/ClassNotesTests.swift`（時間標籤、時段、週次、檔名、下課區塊、作業與考試解析、貼回位置、提示詞）；介面 `ClassUITests`（今日頁上課 → 選課畫面）。模擬器不真的錄音。
+- **實機要驗證**：背景錄 1.5 小時＋滑 IG／看影片不中斷、來電後恢復、耗電；即時動態與 ★ 按鈕在 Feather 重簽後能不能用；Gemini 在不在分享選單、多檔一次分享、筆記本連結能否直接開 Gemini App；SpeechAnalyzer 繁中；合併 1.5 小時錄音的時間。
+- 沒做：自備 Gemini API 金鑰直接整理（規格說第一批不做）；沒走「交給 AI」也自動偵測剪貼簿是課堂整理（要用筆記 ⋯「貼上 AI 整理」）；雲端同步本來就不上傳錄音。
 
 ## 雲端自動測試（2026-12-10，分支 claude/project-thread-4z45ai）
 - `build.yml` 在打包前先跑 `xcodebuild test`（macOS runner 的 iPhone 模擬器，自動挑第一支可用的 iPhone）；測試沒過就停，不打包、不發佈到 Feather。測試結果（.xcresult）固定上傳成 artifact `test-results`。

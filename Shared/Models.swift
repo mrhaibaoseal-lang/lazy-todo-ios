@@ -167,6 +167,10 @@ final class Project {
     var createdAt: Date = Date()
     var budget: Int? = nil              // 專案預算（新台幣元）
     var members: [String] = []          // 分帳的人（不含「我」；空＝只有我）
+    // 課程（kind＝course）：上課時段「1 09:10-12:00;3 13:10-15:00」、Gemini 筆記本連結、學期第 1 週的日期
+    var classSlots: String = ""
+    var geminiURL: String? = nil
+    var termStart: Date? = nil
 
     @Relationship(deleteRule: .nullify, inverse: \Note.project)
     var notes: [Note] = []

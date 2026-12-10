@@ -39,6 +39,7 @@ struct NoteEditorView: View {
     @State private var showTidy = false
     @State private var handoff: HandoffPayload?
     @State private var pasteBack: PasteBackItem?
+    @State private var transcribeFile: TranscribeJob?
     @FocusState private var addLineFocused: Bool
     // 器材單
     @State private var gearFilter: String?
@@ -65,10 +66,15 @@ struct NoteEditorView: View {
                 referencedBy
             }
             .environment(\.shoppingList, isShopping)
+            .environment(\.noteAudioFile, blocks.first { $0.type == .audio }?.url)
+            .environment(\.classNoteActions, ClassNoteActions(
+                handoff: { handoff = Handoff.payload(note: note, title: title, blocks: blocks) },
+                transcribe: { transcribeFile = TranscribeJob(file: $0) }))
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom) {
                 if isShopping { addLineBar }
             }
+            .overlay(alignment: .bottom) { ClassMiniPlayer() }
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: load)
@@ -150,7 +156,20 @@ struct NoteEditorView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { checkPasteBack() }
         }
-        .onDisappear { finish() }
+        .onDisappear {
+            if let f = ClassAudioPlayer.shared.file, AudioStore.files(in: blocks).contains(f) { ClassAudioPlayer.shared.stop() }
+            finish()
+        }
+        .sheet(item: $transcribeFile) { job in
+            TranscribeSheet(file: job.file) { text in
+                // 逐字稿放在錄音下面，收合起來（可搜尋）
+                var t = Block(.toggle, text: "逐字稿（本機轉文字）")
+                t.body = text
+                t.collapsed = true
+                blocks.removeAll { $0.type == .toggle && $0.text.hasPrefix("逐字稿") }
+                blocks = PasteBackTarget.insertAtTop([t], into: blocks)
+            }
+        }
         .sheet(item: $shareURL) { ActivityView(items: [$0]) }
         .sheet(item: $handoff) { HandoffSheet(payload: $0) }
         .task {
@@ -162,6 +181,8 @@ struct NoteEditorView: View {
             PasteBackSheet(record: item.record, text: item.text,
                            existingGear: Set(blocks.filter { $0.type == .gear }.map { $0.text.lowercased() })) { new in
                 blocks.append(contentsOf: new)
+            } onPrepend: { new in
+                blocks = PasteBackTarget.insertAtTop(new, into: blocks)
             }
         }
         .alert("存成範本", isPresented: $savingTemplate) {
@@ -426,6 +447,16 @@ struct NoteEditorView: View {
                         persist()
                         handoff = Handoff.payload(note: note, title: title, blocks: blocks)
                     } label: { Label("交給 AI（Gemini／Muse…）", systemImage: "paperplane") }
+                    Button {
+                        // 手動貼上：剪貼簿裡的 AI 整理直接放回這則（課堂筆記會抓作業與考試）
+                        let text = UIPasteboard.general.string ?? ""
+                        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                        let isClass = blocks.contains { $0.type == .audio }
+                        let rec = HandoffRecord(at: Date(), title: title.isEmpty ? note.headline : title, noteID: note.id,
+                                                projectID: note.project?.id, gearMode: false, changeCount: -1,
+                                                isClass: isClass ? true : nil)
+                        pasteBack = PasteBackItem(record: rec, text: text)
+                    } label: { Label("貼上 AI 整理", systemImage: "doc.on.clipboard") }
                     Button {
                         templateName = title
                         savingTemplate = true
