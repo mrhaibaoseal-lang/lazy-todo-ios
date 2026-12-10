@@ -1,6 +1,6 @@
 # LazyTodo × Muse 橋接（Cloudflare Worker）
 
-讓 Meta 的 **Muse AI** 幫你把東西寫進 LazyTodo：學校作業、拍片／攝影的器材清單和日期表、生活待辦、筆記、範本、記帳。
+讓 Meta 的 **Muse AI** 幫你用 LazyTodo 的幾乎所有東西：學校作業、拍片／攝影的器材清單和日期表、生活待辦、筆記、範本、記帳、器材庫；也能完成、修改、搬移、刪除已有的東西。
 
 ```
 Muse ──(MCP 自訂連接器)──▶ Worker /mcp ──▶ D1 收件匣
@@ -9,7 +9,7 @@ Muse ──(MCP 自訂連接器)──▶ Worker /mcp ──▶ D1 收件匣
 ```
 
 - **收件匣（inbox）**：Muse 寫進來的東西先放在 D1，App 打開時拉下來變成真的待辦／筆記／專案，再回報「收到了」（ack）。
-- **唯讀快照（snapshot）**：App 每次打開都把目前的待辦、最近筆記、專案、清單／抽屜／範本名稱上傳一份。Muse 只能讀，不能改。
+- **快照（snapshot）**：App 每次打開都把目前的待辦、最近筆記、專案、本月花費、器材庫、清單／抽屜／範本名稱（都帶 id）上傳一份。Muse 讀快照找到 id，再用 `lazytodo_change` 排「修改動作」進收件匣；所有寫入都經過收件匣，App 打開時才套用。
 - **token**：在 `/setup` 頁產生兩組（App 用一組、Muse 用一組），**只顯示一次**，D1 只存雜湊。repo 裡沒有任何 token。
 - 用現有的 D1 `lazytodo`，資料表都以 `muse_` 開頭，Worker 第一次收到請求時自動建表，不用跑 migration。
 
@@ -17,8 +17,9 @@ Muse ──(MCP 自訂連接器)──▶ Worker /mcp ──▶ D1 收件匣
 
 | 工具 | 做什麼 |
 |---|---|
-| `lazytodo_add` | 一次寫 1–50 筆。`kind`：`todo` 待辦、`note` 筆記（body 可用簡單 Markdown）、`checklist` 清單、`project` 專案＋日期表、`expense` 花費、`template` 範本 |
-| `lazytodo_read_snapshot` | 讀 App 的唯讀快照（可只看 todos／notes／projects／names，可搜尋） |
+| `lazytodo_add` | 新增 1–50 筆。`kind`：`todo` 待辦、`note` 筆記（body 可用簡單 Markdown）、`checklist` 清單、`project` 專案＋日期表、`expense` 花費、`template` 範本、`gear` 器材、`todolist` 待辦清單、`drawer` 抽屜 |
+| `lazytodo_change` | 改已有的東西 1–50 個動作：待辦完成／取消完成／修改／刪除、筆記加內容／修改／搬移／置頂／收起／刪除（進最近刪除）、專案修改／加日期、里程碑打勾／修改／刪除 |
+| `lazytodo_read_snapshot` | 讀快照（可只看 todos／notes／projects／expenses／gear／names，可搜尋） |
 | `lazytodo_inbox_status` | 看還有哪些沒被 App 收走 |
 
 ## 部署（第一次，約 5 分鐘）
@@ -76,7 +77,8 @@ npx wrangler dev             # 本機跑（會用本機 D1）
 | GET | `/api/status` | 連線檢查：`{ ok, version, pending, snapshotUpdatedAt }` |
 | GET | `/api/inbox` | 還沒 ack 的項目（最舊的在前，最多 500） |
 | POST | `/api/ack` | `{ "ids": [...] }`，順便清掉 30 天前已 ack 的 |
-| PUT | `/api/snapshot` | 上傳快照 JSON（最大 512 KB） |
+| PUT | `/api/snapshot` | 上傳快照 JSON（最大 1.5 MB） |
 
 收件匣項目：`{ id, kind, title, source, createdAt, ...欄位 }`，欄位見 `src/core.js` 的 `validateInboxItem`。
+修改動作：`kind: "action"`，`{ id, action, targetId, title(新標題或空字串), label, ...欄位 }`，欄位見 `validateAction`；欄位是空字串＝清掉。
 日期一律 `YYYY-MM-DD` 或 `YYYY-MM-DDTHH:mm`（台灣時間的牆上時間，不帶時區）。

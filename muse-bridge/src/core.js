@@ -14,7 +14,7 @@ export const LIMITS = {
   body: 20000,
   list: 60,
   pending: 500,
-  snapshotBytes: 512 * 1024,
+  snapshotBytes: 1536 * 1024,
   keepAckedDays: 30,
 };
 
@@ -98,7 +98,23 @@ async function checkToken(db, token, which) {
 // 一筆 = { kind, title, ...各種欄位 }。Worker 只做基本檢查與整理，存成 JSON（payload），
 // 真正變成待辦／筆記／專案…是 App 收進來時做（App 版本更新就能支援更多欄位）。
 
-export const KINDS = ["todo", "note", "checklist", "project", "expense", "template"];
+export const KINDS = ["todo", "note", "checklist", "project", "expense", "template", "gear", "todolist", "drawer"];
+
+/** 改已經存在的東西（id 從 lazytodo_read_snapshot 拿）。 */
+export const ACTIONS = {
+  todo_complete: "完成待辦",
+  todo_reopen: "待辦改回未完成",
+  todo_edit: "修改待辦",
+  todo_delete: "刪除待辦",
+  note_append: "筆記加內容",
+  note_edit: "修改筆記",
+  note_delete: "刪除筆記（進最近刪除）",
+  project_edit: "修改專案",
+  project_add_milestones: "專案加日期",
+  milestone_done: "里程碑打勾",
+  milestone_edit: "修改里程碑",
+  milestone_delete: "刪除里程碑",
+};
 
 /** 日期只收 YYYY-MM-DD 或 YYYY-MM-DDTHH:mm（台灣時間的牆上時間，不帶時區）。 */
 export function normalizeDue(due) {
@@ -183,6 +199,88 @@ export function validateInboxItem(args) {
       put("project", str(a.project, LIMITS.title));
       break;
     }
+    case "gear":
+      put("group", str(a.group, 20));
+      put("ownership", ["own", "borrow", "rent"].includes(a.ownership) ? a.ownership : null);
+      put("lender", str(a.lender, LIMITS.list));
+      if (Number.isFinite(Number(a.rentPerDay)) && Number(a.rentPerDay) > 0) p.rentPerDay = Math.round(Number(a.rentPerDay));
+      if (Number.isFinite(Number(a.deposit)) && Number(a.deposit) > 0) p.deposit = Math.round(Number(a.deposit));
+      break;
+    case "todolist":
+    case "drawer":
+      put("color", str(a.color, 20));
+      put("keywords", strList(a.keywords, 30, 30));
+      break;
+  }
+  if (errors.length) return { error: errors.join("；") };
+  return { item: p };
+}
+
+/** 修改動作：{ action, id, ...要改的欄位 }。空字串＝清掉（例如 due: "" 拿掉日期）。 */
+export function validateAction(args) {
+  const a = args && typeof args === "object" ? args : {};
+  const action = String(a.action ?? "");
+  if (!ACTIONS[action]) return { error: `action 只能是 ${Object.keys(ACTIONS).join("／")}` };
+  const id = str(a.id, 64);
+  if (!id) return { error: `${action} 要有 id（從 lazytodo_read_snapshot 拿）` };
+  const errors = [];
+  const p = { action, id };
+  const put = (k, v) => { if (v != null && !(Array.isArray(v) && !v.length)) p[k] = v; };
+  const clearable = (k, max) => { if (a[k] === "") p[k] = ""; else put(k, str(a[k], max)); };
+  const dateClearable = (k) => { if (a[k] === "") p[k] = ""; else put(k, dateField(a, k, errors)); };
+  const bool = (k) => { if (typeof a[k] === "boolean") p[k] = a[k]; };
+
+  switch (action) {
+    case "todo_edit":
+      put("title", str(a.title, LIMITS.title));
+      dateClearable("due");
+      clearable("list", LIMITS.list);
+      clearable("body", LIMITS.body);
+      clearable("repeat", 40);
+      clearable("project", LIMITS.title);
+      put("subtasks", strList(a.subtasks, 50, LIMITS.title));
+      bool("flagged");
+      break;
+    case "note_append":
+      put("body", a.body == null ? null : String(a.body).slice(0, LIMITS.body));
+      put("items", strList(a.items, 200, LIMITS.title));
+      if (!p.body && !p.items) errors.push("note_append 要有 body 或 items");
+      break;
+    case "note_edit":
+      put("title", str(a.title, LIMITS.title));
+      put("body", a.body == null ? null : String(a.body).slice(0, LIMITS.body));
+      clearable("drawer", LIMITS.list);
+      clearable("project", LIMITS.title);
+      dateClearable("due");
+      bool("pinned");
+      bool("archived");
+      break;
+    case "project_edit":
+      put("title", str(a.title, LIMITS.title));
+      dateClearable("start");
+      dateClearable("deadline");
+      bool("finished");
+      break;
+    case "project_add_milestones": {
+      const out = [];
+      for (const m of Array.isArray(a.milestones) ? a.milestones.slice(0, 50) : []) {
+        const t = str(m?.title, LIMITS.title);
+        const d = normalizeDue(m?.date);
+        if (!t || !d) { errors.push("milestones 每一個都要有 title 和 date"); break; }
+        out.push(m?.tentative === true ? { title: t, date: d, tentative: true } : { title: t, date: d });
+      }
+      if (!out.length && !errors.length) errors.push("milestones 是空的");
+      put("milestones", out);
+      break;
+    }
+    case "milestone_done":
+      p.done = a.done !== false;
+      break;
+    case "milestone_edit":
+      put("title", str(a.title, LIMITS.title));
+      put("date", dateField(a, "date", errors));
+      bool("tentative");
+      break;
   }
   if (errors.length) return { error: errors.join("；") };
   return { item: p };
@@ -203,6 +301,21 @@ async function addInbox(db, args, source = "muse") {
   return { item: { id, kind, title, ...rest, source, createdAt: now } };
 }
 
+async function addAction(db, args) {
+  const v = validateAction(args);
+  if (v.error) return v;
+  const pending = await db.prepare("SELECT COUNT(*) AS n FROM muse_inbox WHERE acked_at IS NULL").first();
+  if ((pending?.n ?? 0) >= LIMITS.pending) return { error: `收件匣已經有 ${LIMITS.pending} 筆沒被 App 收走，請先打開 LazyTodo` };
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const title = ACTIONS[v.item.action];
+  await db
+    .prepare("INSERT INTO muse_inbox (id, kind, title, payload, source, created_at) VALUES (?, 'action', ?, ?, 'muse', ?)")
+    .bind(id, title, JSON.stringify(v.item), now)
+    .run();
+  return { item: { id, kind: "action", title, ...v.item } };
+}
+
 async function pendingInbox(db) {
   const { results } = await db
     .prepare("SELECT id, kind, title, payload, source, created_at FROM muse_inbox WHERE acked_at IS NULL ORDER BY created_at ASC LIMIT 500")
@@ -210,6 +323,11 @@ async function pendingInbox(db) {
   return (results || []).map((r) => {
     let extra = {};
     try { extra = JSON.parse(r.payload || "{}") || {}; } catch {}
+    if (r.kind === "action") {
+      // 動作：payload 的 id 是要改的對象 → targetId；title 是「新標題」（沒有就空字串），label 是動作名稱
+      const { id: targetId, title = "", ...rest } = extra;
+      return { ...rest, targetId, title, label: r.title, id: r.id, kind: r.kind, source: r.source, createdAt: r.created_at };
+    }
     return { ...extra, id: r.id, kind: r.kind, title: r.title, source: r.source, createdAt: r.created_at };
   });
 }
@@ -321,7 +439,8 @@ const ITEM_SCHEMA = {
       enum: KINDS,
       description:
         "todo=待辦（一件事，可有日期）；note=筆記（較長的內容，body 可用簡單 Markdown）；checklist=清單筆記（購物清單、器材清單、行前清單，用 items）；" +
-        "project=專案（拍片、課程、旅行，含日期表 milestones）；expense=記一筆花費；template=筆記範本（之後可重複套用）。預設 todo。",
+        "project=專案（拍片、課程、旅行，含日期表 milestones）；expense=記一筆花費；template=筆記範本（之後可重複套用）；" +
+        "gear=器材庫加一項器材；todolist=新增待辦清單；drawer=新增筆記抽屜。預設 todo。",
     },
     title: { type: "string", description: "標題／專案名稱（最多 200 字）" },
     body: {
@@ -355,8 +474,46 @@ const ITEM_SCHEMA = {
     amount: { type: "number", description: "expense 金額（新台幣元）" },
     date: { type: "string", description: "expense 日期 YYYY-MM-DD，預設今天" },
     category: { type: "string", enum: ["food", "transport", "gearRent", "props", "venue", "print", "living", "other"], description: "expense 分類" },
+    group: { type: "string", description: "gear 分組：攝影／收音／燈光／其他" },
+    ownership: { type: "string", enum: ["own", "borrow", "rent"], description: "gear：自己的／通常借／通常租" },
+    lender: { type: "string", description: "gear：預設跟誰借、哪家租" },
+    rentPerDay: { type: "number", description: "gear 每日租金（元）" },
+    deposit: { type: "number", description: "gear 押金（元）" },
+    color: { type: "string", enum: ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray"], description: "todolist／drawer 顏色" },
+    keywords: { type: "array", items: { type: "string" }, description: "drawer：自動歸類關鍵字" },
   },
   required: ["title"],
+};
+
+const ACTION_SCHEMA = {
+  type: "object",
+  properties: {
+    action: { type: "string", enum: Object.keys(ACTIONS), description: Object.entries(ACTIONS).map(([k, v]) => `${k}=${v}`).join("；") },
+    id: { type: "string", description: "要改的待辦／筆記／專案／里程碑 id（從 lazytodo_read_snapshot 拿）" },
+    title: { type: "string", description: "新標題" },
+    body: { type: "string", description: "todo_edit：新備註；note_append：要加在最後的內容（簡單 Markdown）；note_edit：整篇換成這個內容" },
+    items: { type: "array", items: { type: "string" }, description: "note_append：加幾行勾選" },
+    due: { type: "string", description: "新日期 YYYY-MM-DD 或 YYYY-MM-DDTHH:mm；空字串＝拿掉日期" },
+    date: { type: "string", description: "milestone_edit 新日期" },
+    list: { type: "string", description: "todo_edit 搬到哪個清單；空字串＝不放清單" },
+    drawer: { type: "string", description: "note_edit 搬到哪個抽屜" },
+    project: { type: "string", description: "todo_edit／note_edit 改屬於哪個專案（名稱）；空字串＝不屬於" },
+    repeat: { type: "string", description: "todo_edit 重複規則；空字串＝不重複" },
+    subtasks: { type: "array", items: { type: "string" }, description: "todo_edit：加子項目" },
+    flagged: { type: "boolean" },
+    pinned: { type: "boolean" },
+    archived: { type: "boolean", description: "note_edit：收起來（true）／拿出來（false）" },
+    start: { type: "string" },
+    deadline: { type: "string" },
+    finished: { type: "boolean", description: "project_edit：專案完成" },
+    done: { type: "boolean", description: "milestone_done：打勾（預設 true）或取消" },
+    tentative: { type: "boolean" },
+    milestones: {
+      type: "array",
+      items: { type: "object", properties: { title: { type: "string" }, date: { type: "string" }, tentative: { type: "boolean" } }, required: ["title", "date"] },
+    },
+  },
+  required: ["action", "id"],
 };
 
 export const TOOLS = [
@@ -375,16 +532,30 @@ export const TOOLS = [
     },
   },
   {
+    name: "lazytodo_change",
+    title: "修改 LazyTodo 裡已有的東西",
+    description:
+      "Change existing things in LazyTodo: complete/reopen/edit/delete todos, append to or edit/move/pin/archive/delete notes " +
+      "(deleted notes go to Recently Deleted for 30 days), edit projects, add/edit/check/delete schedule milestones. " +
+      "Get ids from lazytodo_read_snapshot first. Pass 1-50 actions. Applied the next time the user opens the app. " +
+      "Before deleting, make sure the user really asked for it.",
+    inputSchema: {
+      type: "object",
+      properties: { actions: { type: "array", items: ACTION_SCHEMA, minItems: 1, maxItems: 50 } },
+      required: ["actions"],
+    },
+  },
+  {
     name: "lazytodo_read_snapshot",
     title: "讀 LazyTodo 目前內容（唯讀）",
     description:
-      "Read a read-only snapshot of the user's LazyTodo app: open todos, recent notes (with text excerpts), projects with schedules, " +
-      "and the names of todo lists, drawers and templates. Uploaded by the app each time it is opened, so it may be slightly out of date " +
-      "(see updatedAt). Cannot modify anything.",
+      "Read a snapshot of the user's LazyTodo app: open and recently completed todos, recent notes (with text excerpts), projects with schedules, " +
+      "this month's expenses, gear library, and the names of todo lists, drawers and templates. Every item has an id for lazytodo_change. Uploaded by the app each time it is opened, so it may be slightly out of date " +
+      "(see updatedAt). Reading only; use lazytodo_add / lazytodo_change to write.",
     inputSchema: {
       type: "object",
       properties: {
-        section: { type: "string", enum: ["all", "todos", "notes", "projects", "names"], description: "只看哪一部分，預設 all" },
+        section: { type: "string", enum: ["all", "todos", "notes", "projects", "expenses", "gear", "names"], description: "只看哪一部分，預設 all" },
         query: { type: "string", description: "只回傳含這個字的項目（可省略）" },
       },
     },
@@ -404,14 +575,15 @@ function toolText(text, isError = false) { return { content: [{ type: "text", te
 export function filterSnapshot(snap, section = "all", query = "") {
   if (!snap || typeof snap !== "object") return snap;
   const q = String(query || "").trim().toLowerCase();
-  const all = ["todos", "notes", "projects"];
+  const all = ["todos", "doneTodos", "notes", "projects", "expenses", "gear"];
   const out = { generatedAt: snap.generatedAt ?? null };
   if (!section || section === "all" || section === "names") {
-    for (const k of ["lists", "drawers", "templates", "projectNames"]) if (snap[k] !== undefined) out[k] = snap[k];
+    for (const k of ["lists", "drawers", "templates", "projectNames", "monthSpent", "monthBudget"]) if (snap[k] !== undefined) out[k] = snap[k];
   }
-  const keys = section === "names" ? [] : section && section !== "all" ? [section] : all;
+  const keys = section === "names" ? [] : section === "todos" ? ["todos", "doneTodos"] : section && section !== "all" ? [section] : all;
   for (const k of keys) {
-    let arr = Array.isArray(snap[k]) ? snap[k] : [];
+    if (!Array.isArray(snap[k])) continue;
+    let arr = snap[k];
     if (q) arr = arr.filter((x) => JSON.stringify(x).toLowerCase().includes(q));
     out[k] = arr;
   }
@@ -423,7 +595,7 @@ async function callTool(db, name, args) {
     const items = Array.isArray(args?.items) ? args.items : args?.title ? [args] : [];
     if (!items.length) return toolText("items 是空的", true);
     if (items.length > 50) return toolText("一次最多 50 筆", true);
-    const names = { todo: "待辦", note: "筆記", checklist: "清單", project: "專案", expense: "花費", template: "範本" };
+    const names = { todo: "待辦", note: "筆記", checklist: "清單", project: "專案", expense: "花費", template: "範本", gear: "器材", todolist: "待辦清單", drawer: "抽屜" };
     const ok = [], bad = [];
     for (const [i, it] of items.entries()) {
       const r = await addInbox(db, it);
@@ -433,6 +605,21 @@ async function callTool(db, name, args) {
     const lines = [];
     if (ok.length) lines.push(`已放進 LazyTodo 收件匣 ${ok.length} 筆：${ok.join("、")}。使用者下次打開 App 就會匯入。`);
     if (bad.length) lines.push(`沒放進去 ${bad.length} 筆：${bad.join("；")}`);
+    return toolText(lines.join("\n"), ok.length === 0);
+  }
+  if (name === "lazytodo_change") {
+    const actions = Array.isArray(args?.actions) ? args.actions : args?.action ? [args] : [];
+    if (!actions.length) return toolText("actions 是空的", true);
+    if (actions.length > 50) return toolText("一次最多 50 個動作", true);
+    const ok = [], bad = [];
+    for (const [i, a] of actions.entries()) {
+      const r = await addAction(db, a);
+      if (r.error) bad.push(`第 ${i + 1} 個：${r.error}`);
+      else ok.push(r.item.title);
+    }
+    const lines = [];
+    if (ok.length) lines.push(`已排進 LazyTodo 收件匣 ${ok.length} 個動作：${ok.join("、")}。使用者下次打開 App 就會套用（找不到 id 的會略過）。`);
+    if (bad.length) lines.push(`沒排進去 ${bad.length} 個：${bad.join("；")}`);
     return toolText(lines.join("\n"), ok.length === 0);
   }
   if (name === "lazytodo_read_snapshot") {
@@ -462,8 +649,10 @@ async function handleRpc(db, msg) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "lazytodo-muse-bridge", title: "LazyTodo", version: VERSION },
         instructions:
-          "LazyTodo 是使用者 iPhone 上的待辦／筆記 App。要幫使用者寫進待辦、筆記、清單、專案、花費、範本時用 lazytodo_add（可一次多筆）；" +
-          "要知道使用者有哪些待辦、筆記、專案時用 lazytodo_read_snapshot（唯讀，可能稍舊）。",
+          "LazyTodo 是使用者 iPhone 上的待辦／筆記 App（學校、拍片攝影、生活都用它）。" +
+          "新增用 lazytodo_add（待辦、筆記、清單、專案＋日期表、花費、範本、器材、清單、抽屜，可一次多筆）；" +
+          "改已有的東西（完成、改日期、搬清單、加內容、刪除…）先用 lazytodo_read_snapshot 找 id，再用 lazytodo_change。" +
+          "所有寫入都在使用者下次打開 App 時才生效。",
       });
     }
     case "ping":

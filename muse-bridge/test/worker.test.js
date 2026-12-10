@@ -1,7 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
-import { validateInboxItem, normalizeDue, filterSnapshot, resetSchemaFlagForTests, TOOLS } from "../src/core.js";
+import { validateInboxItem, validateAction, normalizeDue, filterSnapshot, resetSchemaFlagForTests, TOOLS } from "../src/core.js";
 import { fakeD1 } from "./d1.js";
 
 const BASE = "https://muse.example.workers.dev";
@@ -123,7 +123,7 @@ test("App 上傳快照 → Muse 唯讀讀取＋篩選", async () => {
   const names = JSON.parse((await (await rpc(muse, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "lazytodo_read_snapshot", arguments: { section: "names" } } })).json()).result.content[0].text);
   assert.deepEqual(names.lists, ["學校", "拍片"]);
 
-  const big = await call("/api/snapshot", { method: "PUT", headers: { authorization: `Bearer ${app}` }, body: JSON.stringify({ x: "a".repeat(600 * 1024) }) });
+  const big = await call("/api/snapshot", { method: "PUT", headers: { authorization: `Bearer ${app}` }, body: JSON.stringify({ x: "a".repeat(1600 * 1024) }) });
   assert.equal(big.status, 413);
 });
 
@@ -138,4 +138,43 @@ test("欄位檢查", () => {
   assert.ok(validateInboxItem({ kind: "expense", title: "a", amount: -1 }).error);
   assert.equal(validateInboxItem({ title: "預設是待辦" }).item.kind, "todo");
   assert.deepEqual(filterSnapshot({ todos: [{ title: "x" }], notes: [] }, "notes").notes, []);
+});
+
+test("lazytodo_change：動作排進收件匣，App 拿到 targetId", async () => {
+  const { app, muse } = await setup();
+  const r = await (await rpc(muse, {
+    jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name: "lazytodo_change", arguments: { actions: [
+      { action: "todo_complete", id: "T1" },
+      { action: "todo_edit", id: "T2", title: "新標題", due: "", list: "學校" },
+      { action: "note_append", id: "N1", body: "- [ ] 補拍" },
+      { action: "project_add_milestones", id: "P1", milestones: [{ title: "試映", date: "2027-02-20" }] },
+      { action: "todo_complete" },
+      { action: "explode", id: "x" },
+    ] } },
+  })).json();
+  assert.match(r.result.content[0].text, /4 個動作/);
+  assert.match(r.result.content[0].text, /沒排進去 2 個/);
+  const inbox = await (await call("/api/inbox", { headers: { authorization: `Bearer ${app}` } })).json();
+  assert.equal(inbox.items.length, 4);
+  const [a, b, c, d] = inbox.items;
+  assert.equal(a.kind, "action");
+  assert.equal(a.action, "todo_complete");
+  assert.equal(a.targetId, "T1");
+  assert.equal(a.title, "");
+  assert.notEqual(a.id, "T1");
+  assert.equal(b.title, "新標題");
+  assert.equal(b.due, "");
+  assert.equal(b.list, "學校");
+  assert.equal(c.body, "- [ ] 補拍");
+  assert.equal(d.milestones[0].date, "2027-02-20");
+});
+
+test("新種類：器材、清單、抽屜", () => {
+  const g = validateInboxItem({ kind: "gear", title: "Rode 麥克風", group: "收音", ownership: "rent", rentPerDay: 300 });
+  assert.equal(g.item.group, "收音");
+  assert.equal(g.item.rentPerDay, 300);
+  assert.equal(validateInboxItem({ kind: "drawer", title: "旅行", keywords: ["機票"] }).item.keywords[0], "機票");
+  assert.ok(validateAction({ action: "note_append", id: "x" }).error);
+  assert.equal(validateAction({ action: "milestone_done", id: "m" }).item.done, true);
 });
