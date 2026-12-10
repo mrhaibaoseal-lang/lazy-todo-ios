@@ -250,11 +250,11 @@ final class AnalyzerBackend: VoiceBackend {
         let ratio = target.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 1
         guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
-        var fed = false
+        let fed = FedFlag()
         var err: NSError?
         converter.convert(to: out, error: &err) { _, status in
-            if fed { status.pointee = .noDataNow; return nil }
-            fed = true
+            if fed.value { status.pointee = .noDataNow; return nil }
+            fed.value = true
             status.pointee = .haveData
             return buffer
         }
@@ -301,4 +301,9 @@ struct MicButton: View {
             .accessibilityLabel("按住說話")
             .accessibilityIdentifier("voice.mic")
     }
+}
+
+/// 轉檔時「這段已經餵過了」的旗標（closure 不能改外面的 var）。
+final class FedFlag: @unchecked Sendable {
+    var value = false
 }
