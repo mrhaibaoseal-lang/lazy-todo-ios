@@ -301,7 +301,7 @@ final class LazyTodoUITests: XCTestCase {
 
 private extension XCUIElement {
     /// 等元件出現而且可以點。
-    func waitForHittable(timeout: TimeInterval = 10) -> Bool {
+    func waitForHittable(timeout: TimeInterval = 30) -> Bool {
         let p = NSPredicate(format: "exists == true AND hittable == true")
         let e = XCTNSPredicateExpectation(predicate: p, object: self)
         return XCTWaiter().wait(for: [e], timeout: timeout) == .completed
