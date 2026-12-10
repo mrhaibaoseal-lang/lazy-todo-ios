@@ -110,6 +110,10 @@ struct GearKitDTO: Codable {
     var id: UUID; var name: String; var icon: String; var itemIDsRaw: [String]; var createdAt: Date
 }
 
+struct PromptDTO: Codable {
+    var id: UUID; var name: String; var body: String; var scope: String; var sortIndex: Int; var builtinKey: String?; var createdAt: Date
+}
+
 struct TemplateDTO: Codable {
     var id: UUID; var name: String; var icon: String; var summary: String; var blocksData: Data?
     var isScript: Bool; var drawerName: String?; var createdAt: Date
@@ -128,6 +132,7 @@ struct BackupFile: Codable {
     var expenses: [ExpenseDTO]? = nil
     var gearItems: [GearItemDTO]? = nil
     var gearKits: [GearKitDTO]? = nil
+    var prompts: [PromptDTO]? = nil
     /// 檔案內容：資料夾／檔名 → 內容（照片、PDF、自訂圖示）
     var files: [String: Data] = [:]
 }
@@ -178,6 +183,9 @@ enum Backup {
         }
         b.gearKits = ((try? ctx.fetch(FetchDescriptor<GearKit>())) ?? []).map {
             GearKitDTO(id: $0.id, name: $0.name, icon: $0.icon, itemIDsRaw: $0.itemIDsRaw, createdAt: $0.createdAt)
+        }
+        b.prompts = ((try? ctx.fetch(FetchDescriptor<PromptTemplate>())) ?? []).map {
+            PromptDTO(id: $0.id, name: $0.name, body: $0.body, scope: $0.scope, sortIndex: $0.sortIndex, builtinKey: $0.builtinKey, createdAt: $0.createdAt)
         }
         b.templates = ((try? ctx.fetch(FetchDescriptor<UserTemplate>())) ?? []).map {
             TemplateDTO(id: $0.id, name: $0.name, icon: $0.icon, summary: $0.summary, blocksData: $0.blocksData,
@@ -301,6 +309,13 @@ enum Backup {
         for k in b.gearKits ?? [] where !kitIDs.contains(k.id) {
             let x = GearKit(name: k.name)
             x.id = k.id; x.icon = k.icon; x.itemIDsRaw = k.itemIDsRaw; x.createdAt = k.createdAt
+            ctx.insert(x)
+        }
+
+        let promptIDs = Set(((try? ctx.fetch(FetchDescriptor<PromptTemplate>())) ?? []).map(\.id))
+        for p in b.prompts ?? [] where !promptIDs.contains(p.id) {
+            let x = PromptTemplate(name: p.name, body: p.body, scope: p.scope, sortIndex: p.sortIndex, builtinKey: p.builtinKey)
+            x.id = p.id; x.createdAt = p.createdAt
             ctx.insert(x)
         }
 

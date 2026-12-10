@@ -79,6 +79,16 @@ enum LocalAIStatus: Equatable {
 protocol AIEngine {
     /// B1：一句話拆成多件。
     func splitInput(_ text: String) async throws -> [AIInputItem]
+    /// B4：收據／付款截圖的 OCR 文字 → 店家、合計、日期、類別、品項。
+    func readReceipt(_ text: String) async throws -> ReceiptGuess
+    /// B3：從抽屜名稱裡挑一個；都不像回 nil。
+    func pickDrawer(_ text: String, names: [String]) async throws -> String?
+    /// B2：一段筆記（已切段）整理。
+    func tidy(_ text: String, mode: TidyMode) async throws -> TidyResult
+    /// B7：查詢擴充成 5～8 個同義詞／相關詞。
+    func expandQuery(_ query: String) async throws -> [String]
+    /// B6：根據程式算好的數字，說一句口語總結。
+    func weeklyLine(_ facts: String) async throws -> String
 }
 
 enum LocalAI {
@@ -160,6 +170,40 @@ struct FakeAIEngine: AIEngine {
     func splitInput(_ text: String) async throws -> [AIInputItem] {
         SmartSplit.ruleSplit(text)
     }
+
+    func readReceipt(_ text: String) async throws -> ReceiptGuess {
+        var g = ReceiptReader.fallback(text)
+        g.items = text.components(separatedBy: .newlines).filter { MoneyParser.parseLine($0).price != nil && !$0.contains("合計") && !$0.contains("總計") }
+            .map { MoneyParser.parseLine($0).title }.filter { !$0.isEmpty }
+        return g
+    }
+
+    /// 文字裡有抽屜名稱的第一個字就選它（測試用的簡單規則）。
+    func pickDrawer(_ text: String, names: [String]) async throws -> String? {
+        names.first { n in n.contains(where: { text.contains($0) }) }
+    }
+
+    func tidy(_ text: String, mode: TidyMode) async throws -> TidyResult {
+        let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        switch mode {
+        case .summary: return TidyResult(mode: mode, lines: Array(lines.prefix(3)))
+        case .bullets: return TidyResult(mode: mode, lines: lines)
+        case .todos: return NoteTidy.ruleTodos(text)
+        case .title: return TidyResult(mode: mode, title: String((lines.first ?? "").prefix(15)))
+        case .formal: return TidyResult(mode: mode, lines: [text])
+        }
+    }
+
+    static let synonyms: [String: [String]] = [
+        "調光": ["調色", "LUT", "達芬奇", "Color grading"],
+        "吃": ["餐廳", "咖啡", "早午餐", "美食"],
+    ]
+
+    func expandQuery(_ query: String) async throws -> [String] {
+        Self.synonyms.first { query.contains($0.key) }?.value ?? []
+    }
+
+    func weeklyLine(_ facts: String) async throws -> String { "這週辛苦了，下週加油。" }
 }
 
 // MARK: - Apple 本機模型
@@ -194,6 +238,131 @@ struct AppleAIEngine: AIEngine {
                         title: g.title, phrase: g.phrase, amount: g.amount, category: g.category, list: nil)
         }
     }
+}
+
+@available(iOS 26.0, *)
+extension AppleAIEngine {
+    func readReceipt(_ text: String) async throws -> ReceiptGuess {
+        let s = session("""
+        下面是收據、發票、或轉帳／LINE Pay／街口付款截圖用文字辨識讀出來的文字（可能有錯字、順序亂）。
+        找出：店家名稱、實際付的總金額（合計／總計／付款金額，不是單項）、日期（照抄收據上的寫法）、支出分類、買了哪些品項（只要名稱）。
+        看不出來的欄位留空，不要猜。
+        """)
+        let r = try await s.respond(to: "收據文字：\n\(text)", generating: GenReceipt.self)
+        let c = r.content
+        var g = ReceiptGuess()
+        g.store = c.store
+        g.total = c.total
+        g.date = c.date.flatMap { ReceiptReader.date(in: $0) }
+        g.category = ExpenseCategory.allCases.first { $0.name == c.category } ?? .other
+        g.items = c.items
+        return g
+    }
+
+    func pickDrawer(_ text: String, names: [String]) async throws -> String? {
+        let s = session("幫使用者把一則筆記放進最適合的抽屜（分類）。只能從清單裡選一個名稱照抄；都不適合就回答「都不像」。")
+        let r = try await s.respond(to: "抽屜：\(names.joined(separator: "、"))\n筆記：\(text.prefix(1200))", generating: GenDrawerPick.self)
+        let name = r.content.drawer.trimmingCharacters(in: .whitespacesAndNewlines)
+        return DrawerGuesser.match(name, in: names)
+    }
+}
+
+@available(iOS 26.0, *)
+extension AppleAIEngine {
+    func tidy(_ text: String, mode: TidyMode) async throws -> TidyResult {
+        switch mode {
+        case .summary:
+            let r = try await session("把使用者的筆記濃縮成最多 3 行重點，每行一句、不超過 30 字。").respond(to: text, generating: GenLines.self)
+            return TidyResult(mode: mode, lines: r.content.lines)
+        case .bullets:
+            let r = try await session("把使用者的筆記整理成條列重點，保留原本的資訊，不要加新內容。每點一句。").respond(to: text, generating: GenLines.self)
+            return TidyResult(mode: mode, lines: r.content.lines)
+        case .todos:
+            let r = try await session("""
+            從筆記裡找出使用者要做的事（交作業、買東西、聯絡人、準備器材…）。
+            title 用動詞開頭的短句；when 照抄筆記裡提到的日期或時間（例如「12/20」「下週五下午3點」），沒有就不填。沒有要做的事就給空清單。
+            """).respond(to: text, generating: GenTodoList.self)
+            return TidyResult(mode: mode, todos: r.content.items.map { TidyTodo(title: $0.title, when: $0.when) })
+        case .title:
+            let r = try await session("幫這則筆記取一個 15 字以內的標題，不要加引號。").respond(to: text, generating: GenTitle.self)
+            return TidyResult(mode: mode, title: r.content.title.trimmingCharacters(in: CharacterSet(charactersIn: " 「」\"")))
+        case .formal:
+            let r = try await session("把使用者的文字改寫成正式、有禮貌的書面語氣（適合寄給老師或客戶），保留所有資訊，不要加新內容。只輸出改寫後的文字。").respond(to: text)
+            return TidyResult(mode: mode, lines: [r.content])
+        }
+    }
+
+    func expandQuery(_ query: String) async throws -> [String] {
+        let r = try await session("""
+        使用者在自己的筆記 App 裡搜尋。給 5 到 8 個意思相近或相關的搜尋詞（同義詞、常見說法、英文、相關工具名稱），每個 1～4 個詞。
+        例：「調光技巧」→ 調色、LUT、達芬奇、Color grading、調色盤。
+        """).respond(to: "搜尋：\(query)", generating: GenTerms.self)
+        return r.content.terms
+    }
+
+    func weeklyLine(_ facts: String) async throws -> String {
+        let r = try await session("根據使用者這週的數字，用一句輕鬆、像朋友的口語給他一句總結或提醒，30 字以內，不要列數字清單。").respond(to: facts)
+        return r.content.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenLines {
+    @Guide(description: "每一行的內容")
+    var lines: [String]
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenTodoList {
+    @Guide(description: "要做的事，沒有就空清單")
+    var items: [GenTodo]
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenTodo {
+    @Guide(description: "動詞開頭的短句，例如「交期末報告」")
+    var title: String
+    @Guide(description: "筆記裡提到的日期或時間原文；沒有就不填")
+    var when: String?
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenTitle {
+    @Guide(description: "15 字以內的標題")
+    var title: String
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenTerms {
+    @Guide(description: "5 到 8 個相關搜尋詞")
+    var terms: [String]
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenReceipt {
+    @Guide(description: "店家名稱，看不出來就空字串")
+    var store: String
+    @Guide(description: "實際付的總金額，新台幣整數元")
+    var total: Int?
+    @Guide(description: "收據上的日期，照抄，例如 2026-12-10 或 115/12/10；沒有就不填")
+    var date: String?
+    @Guide(description: "分類：吃的、交通、器材租借、道具耗材、場地、印刷、生活、其他")
+    var category: String
+    @Guide(description: "買的品項名稱，最多 15 個")
+    var items: [String]
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenDrawerPick {
+    @Guide(description: "抽屜名稱（照抄清單裡的一個），或「都不像」")
+    var drawer: String
 }
 
 @available(iOS 26.0, *)
