@@ -25,6 +25,17 @@ struct MuseSnapshot: Codable {
         var excerpt: String
         var pinned: Bool?
         var due: String?
+        /// 全文比 excerpt 長（AI 沒看到全部）
+        var truncated: Bool = false
+        /// 有圖片、分鏡等 Markdown 表達不出來的東西
+        var rich: Bool = false
+    }
+    /// 還在等使用者按確認的 AI 修改（讓 AI 知道不要重送）
+    struct ConfirmRow: Codable {
+        var label: String
+        var name: String
+        var reason: String
+        var from: String
     }
     struct MilestoneInfo: Codable {
         var id: String
@@ -101,6 +112,7 @@ struct MuseSnapshot: Codable {
     var monthSpent: Int
     var monthBudget: Int?
     var gear: [GearInfoRow]
+    var awaitingConfirm: [ConfirmRow] = []
 
     static let maxTodos = 300
     static let maxNotes = 120
@@ -182,7 +194,9 @@ struct MuseSnapshot: Codable {
                          updated: MuseDate.format(n.updatedAt, hasTime: true),
                          excerpt: String(n.bodyText.prefix(excerptLength)),
                          pinned: n.pinned ? true : nil,
-                         due: n.dueDate.map { MuseDate.format($0, hasTime: false) })
+                         due: n.dueDate.map { MuseDate.format($0, hasTime: false) },
+                         truncated: n.museTruncated,
+                         rich: n.museRich)
         }
         let projectRows: [ProjectInfo] = projects.map { p in
                 ProjectInfo(id: p.id.uuidString,
@@ -235,7 +249,10 @@ struct MuseSnapshot: Codable {
             expenses: expenseRows,
             monthSpent: monthSpent,
             monthBudget: budget > 0 ? budget : nil,
-            gear: gearRows
+            gear: gearRows,
+            awaitingConfirm: MuseConfirm.load().map {
+                ConfirmRow(label: $0.item.label ?? $0.item.action ?? "", name: $0.name, reason: $0.reasonText, from: $0.sourceName)
+            }
         )
     }
 

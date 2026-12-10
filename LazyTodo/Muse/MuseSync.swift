@@ -44,7 +44,9 @@ enum MuseKeychain {
     }
 }
 
-/// 和 Worker 溝通：回前景時拉收件匣 → 套用 → ack → 上傳唯讀快照。
+struct MuseMessage: Error { let text: String; init(_ t: String) { text = t } }
+
+/// 和 Worker 溝通：回前景時拉收件匣 → 套用（要確認的先放著）→ ack → 上傳唯讀快照。
 @MainActor
 final class MuseSync: ObservableObject {
     static let shared = MuseSync()
@@ -115,7 +117,9 @@ final class MuseSync: ObservableObject {
         defaults.removeObject(forKey: Key.url)
         defaults.removeObject(forKey: Key.lastError)
         defaults.removeObject(forKey: Key.applied)
+        defaults.removeObject(forKey: MuseConfirm.key)   // 中斷後不再執行 AI 留下的待確認修改
         lastError = nil
+        activityTick += 1
     }
 
     // MARK: - 同步
@@ -153,20 +157,31 @@ final class MuseSync: ObservableObject {
         var applied = Set(defaults.stringArray(forKey: Key.applied) ?? [])
         var names: [String] = []
         var records: [MuseRecord] = []
+        var waiting: [MusePendingConfirm] = []
+        var touched = Set<UUID>()
         var results: [String: MuseApply.Report] = [:]
         for item in items where !applied.contains(item.id) {
+            if let why = MuseConfirm.reason(for: item, in: context, touched: touched) {
+                // 刪除、一次改很多、整篇換內容、你改過的：先放今日頁等你按
+                waiting.append(MuseConfirm.pending(item, reason: why, in: context))
+                results[item.id] = MuseApply.Report(status: "awaitingConfirm", detail: "等使用者在 App 裡按確認（\(MuseConfirm.reasonText(why))）")
+                applied.insert(item.id)
+                continue
+            }
             let (o, report) = MuseApply.applyReporting(item, in: context)
             if let o {
                 let r = MuseActivity.record(o)
                 records.append(r)
                 names.append(r.line)
+                if let t = o.targetID { touched.insert(t) }
             }
             results[item.id] = report
             applied.insert(item.id)
         }
         try? context.save()
         MuseActivity.append(records)
-        if !records.isEmpty { activityTick += 1 }
+        MuseConfirm.add(waiting)
+        if !records.isEmpty || !waiting.isEmpty { activityTick += 1 }
         defaults.set(Array(applied), forKey: Key.applied)
         if !names.isEmpty {
             WidgetSync.refresh(context)
@@ -217,6 +232,38 @@ final class MuseSync: ObservableObject {
         case "action": return "修改"
         default: return kind
         }
+    }
+
+    // MARK: - Claude 專用 token
+
+    /// 產生（或換一組新的）Claude 連接網址；舊的立刻失效。網址本身就是鑰匙，只顯示這一次。
+    func makeClaudeURL() async -> Result<String, MuseMessage> {
+        do {
+            let data = try await request("POST", "/api/claude-token")
+            struct R: Decodable { var mcpUrl: String }
+            return .success(try JSONDecoder().decode(R.self, from: data).mcpUrl)
+        } catch let e as HTTPError where e.status == 404 {
+            return .failure(MuseMessage("Worker 還是舊版，先把這次的更新部署上去"))
+        } catch {
+            return .failure(MuseMessage(describe(error)))
+        }
+    }
+
+    /// 停用 Claude（Muse 不受影響）。回傳錯誤訊息（nil＝成功）。
+    func revokeClaude() async -> String? {
+        do {
+            _ = try await request("DELETE", "/api/claude-token")
+            return nil
+        } catch {
+            return describe(error)
+        }
+    }
+
+    /// Worker 上有沒有 Claude token（nil＝問不到）。
+    func claudeConnected() async -> Bool? {
+        guard let data = try? await request("GET", "/api/status") else { return nil }
+        struct S: Decodable { var claudeConnected: Bool? }
+        return (try? JSONDecoder().decode(S.self, from: data))?.claudeConnected
     }
 
     // MARK: - HTTP

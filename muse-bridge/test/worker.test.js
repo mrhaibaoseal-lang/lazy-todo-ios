@@ -140,8 +140,32 @@ test("欄位檢查", () => {
   assert.deepEqual(filterSnapshot({ todos: [{ title: "x" }], notes: [] }, "notes").notes, []);
 });
 
+const SNAP = {
+  generatedAt: "2026-12-10T12:00:00Z",
+  todos: [{ id: "T1", title: "交報告", due: "2026-12-20" }, { id: "T2", title: "買電池" }],
+  doneTodos: [{ id: "T9", title: "做完了", doneAt: "2026-12-09T10:00" }],
+  notes: [
+    { id: "N1", title: "短筆記", updated: "2026-12-09 21:00", excerpt: "一行", truncated: false, rich: false },
+    { id: "N2", title: "長筆記", updated: "2026-12-08 10:00", excerpt: "很長", truncated: true, rich: false },
+    { id: "N3", title: "有圖", updated: "2026-12-08 10:00", excerpt: "圖", truncated: false, rich: true },
+    { id: "N4", title: "舊版App", updated: "2026-12-08 10:00", excerpt: "a".repeat(1000) },
+  ],
+  projects: [{ id: "P1", name: "畢製", deadline: "2027-01-30", milestones: [{ id: "M1", title: "開拍", date: "2027-01-10", done: false }] }],
+};
+
+async function putSnap(app, snap = SNAP) {
+  const r = await call("/api/snapshot", { method: "PUT", headers: { authorization: `Bearer ${app}` }, body: JSON.stringify(snap) });
+  assert.equal(r.status, 200);
+}
+
+const change = async (token, actions) =>
+  (await (await rpc(token, { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "lazytodo_change", arguments: { actions } } })).json()).result;
+
+const inboxOf = async (app) => (await (await call("/api/inbox", { headers: { authorization: `Bearer ${app}` } })).json()).items;
+
 test("lazytodo_change：動作排進收件匣，App 拿到 targetId", async () => {
   const { app, muse } = await setup();
+  await putSnap(app);
   const r = await (await rpc(muse, {
     jsonrpc: "2.0", id: 1, method: "tools/call",
     params: { name: "lazytodo_change", arguments: { actions: [
@@ -153,7 +177,8 @@ test("lazytodo_change：動作排進收件匣，App 拿到 targetId", async () =
       { action: "explode", id: "x" },
     ] } },
   })).json();
-  assert.match(r.result.content[0].text, /4 個動作/);
+  // 一次 6 個（超過 3 個）→ 全部要使用者確認
+  assert.match(r.result.content[0].text, /4 個動作要使用者在 App 裡按確認/);
   assert.match(r.result.content[0].text, /沒排進去 2 個/);
   const inbox = await (await call("/api/inbox", { headers: { authorization: `Bearer ${app}` } })).json();
   assert.equal(inbox.items.length, 4);
@@ -168,6 +193,107 @@ test("lazytodo_change：動作排進收件匣，App 拿到 targetId", async () =
   assert.equal(b.list, "學校");
   assert.equal(c.body, "- [ ] 補拍");
   assert.equal(d.milestones[0].date, "2027-02-20");
+  assert.equal(a.confirm, "batch");
+  assert.deepEqual(a.expect, { title: "交報告", due: "2026-12-20" });
+  assert.deepEqual(b.expect, { title: "買電池", due: "" });
+  assert.deepEqual(c.expect, { updated: "2026-12-09 21:00" });
+  assert.equal(a.source, "muse");
+});
+
+test("沒快照、id 不在快照裡都不能改", async () => {
+  const { app, muse } = await setup();
+  let r = await change(muse, [{ action: "todo_complete", id: "T1" }]);
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /還沒上傳過快照/);
+  await putSnap(app);
+  r = await change(muse, [{ action: "todo_complete", id: "NOPE" }, { action: "milestone_done", id: "T1" }]);
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /快照裡沒有這個/);
+  r = await change(muse, [{ action: "todo_reopen", id: "T9" }, { action: "milestone_done", id: "M1" }]);
+  assert.ok(!r.isError);
+  const items = await inboxOf(app);
+  assert.equal(items.length, 2);
+  assert.deepEqual(items[1].expect, { title: "開拍", date: "2027-01-10" });
+  assert.equal(items[0].confirm, undefined);
+});
+
+test("刪除一定要確認；3 個以內的一般修改不用", async () => {
+  const { app, muse } = await setup();
+  await putSnap(app);
+  const r = await change(muse, [
+    { action: "todo_delete", id: "T2" },
+    { action: "todo_complete", id: "T1" },
+    { action: "note_delete", id: "N1" },
+  ]);
+  assert.match(r.content[0].text, /2 個動作要使用者在 App 裡按確認/);
+  assert.match(r.content[0].text, /已排進 LazyTodo 收件匣 1 個動作/);
+  const items = await inboxOf(app);
+  assert.deepEqual(items.map((i) => i.confirm ?? null), ["delete", null, "delete"]);
+});
+
+test("note_edit 整篇換內容：長的、有圖的、舊版看不全的都拒絕；短的要確認", async () => {
+  const { app, muse } = await setup();
+  await putSnap(app);
+  for (const id of ["N2", "N3", "N4"]) {
+    const r = await change(muse, [{ action: "note_edit", id, body: "全部換掉" }]);
+    assert.equal(r.isError, true, id);
+    assert.match(r.content[0].text, /note_append/);
+  }
+  const ok = await change(muse, [{ action: "note_edit", id: "N1", body: "新內容" }, { action: "note_edit", id: "N2", title: "只改標題" }]);
+  assert.ok(!ok.isError);
+  const items = await inboxOf(app);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].confirm, "rewrite");
+  assert.equal(items[1].confirm, undefined);
+});
+
+test("重送一樣的內容只收一次", async () => {
+  const { app, muse } = await setup();
+  await putSnap(app);
+  const add = (title) => rpc(muse, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lazytodo_add", arguments: { items: [{ kind: "todo", title, due: "2026-12-20" }] } } });
+  await add("交報告");
+  const again = await (await add("交報告")).json();
+  assert.ok(!again.result.isError);
+  assert.match(again.result.content[0].text, /已經送過一樣的/);
+  // 同一次呼叫裡重複的也只收一次；鍵順序不同也算同一筆
+  await rpc(muse, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "lazytodo_add", arguments: { items: [{ kind: "todo", title: "A" }, { title: "A", kind: "todo" }] } } });
+  await change(muse, [{ action: "todo_complete", id: "T1" }]);
+  const dup = await change(muse, [{ action: "todo_complete", id: "T1" }]);
+  assert.match(dup.content[0].text, /已經送過一樣的/);
+  const items = await inboxOf(app);
+  assert.deepEqual(items.map((i) => i.title), ["交報告", "A", ""]);
+});
+
+test("Claude 專用 token：App 產生、可以用、停用後失效、不影響 Muse", async () => {
+  const { app, muse } = await setup();
+  const st0 = await (await call("/api/status", { headers: { authorization: `Bearer ${app}` } })).json();
+  assert.equal(st0.claudeConnected, false);
+  assert.equal((await call("/api/claude-token", { method: "POST" })).status, 401);
+  assert.equal((await call("/api/claude-token", { method: "POST", headers: { authorization: `Bearer ${muse}` } })).status, 401);
+
+  const made = await (await call("/api/claude-token", { method: "POST", headers: { authorization: `Bearer ${app}` } })).json();
+  assert.match(made.token, /^ltc_[0-9a-f]+$/);
+  assert.equal(made.mcpUrl, `${BASE}/mcp/${made.token}`);
+  const page = await (await call("/setup")).text();
+  assert.ok(!page.includes(made.token));
+
+  const r = await rpc(null, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lazytodo_add", arguments: { items: [{ kind: "todo", title: "Claude 加的" }] } } }, `/mcp/${made.token}`);
+  assert.equal(r.status, 200);
+  const items = await inboxOf(app);
+  assert.equal(items[0].source, "claude");
+  assert.equal((await (await call("/api/status", { headers: { authorization: `Bearer ${app}` } })).json()).claudeConnected, true);
+
+  // 再產生一次：舊的失效
+  const again = await (await call("/api/claude-token", { method: "POST", headers: { authorization: `Bearer ${app}` } })).json();
+  assert.equal((await rpc(made.token, { jsonrpc: "2.0", id: 2, method: "ping" })).status, 401);
+  assert.equal((await rpc(again.token, { jsonrpc: "2.0", id: 2, method: "ping" })).status, 200);
+
+  const del = await call("/api/claude-token", { method: "DELETE", headers: { authorization: `Bearer ${app}` } });
+  assert.equal(del.status, 200);
+  assert.equal((await rpc(again.token, { jsonrpc: "2.0", id: 3, method: "ping" })).status, 401);
+  assert.equal((await rpc(muse, { jsonrpc: "2.0", id: 3, method: "ping" })).status, 200);
+  // App token 不能拿來當 MCP token
+  assert.equal((await rpc(app, { jsonrpc: "2.0", id: 4, method: "ping" })).status, 401);
 });
 
 test("新種類：器材、清單、抽屜", () => {
@@ -236,7 +362,8 @@ test("同樣內容 10 分鐘內重送不會重複建立", async () => {
   const later = await tool(muse, "lazytodo_add", { items: [item] });
   assert.match(later.content[0].text, /已放進 LazyTodo 收件匣 1 筆/);
 
-  // 同一個修改動作重送也一樣
+  // 同一個修改動作重送也一樣（修改要先有快照）
+  await putSnap(app);
   await tool(muse, "lazytodo_change", { actions: [{ action: "todo_complete", id: "T1" }] });
   const dupAction = await tool(muse, "lazytodo_change", { actions: [{ action: "todo_complete", id: "T1" }] });
   assert.match(dupAction.content[0].text, /已經送過一樣的/);
@@ -287,6 +414,7 @@ test("取消還沒匯入的；已匯入的取消不了", async () => {
 
 test("App ack 帶結果 → Muse 在 inbox_status 看得到", async () => {
   const { app, muse } = await setup();
+  await putSnap(app);
   await tool(muse, "lazytodo_add", { items: [{ title: "交報告", project: "畢製" }] });
   await tool(muse, "lazytodo_change", { actions: [{ action: "todo_complete", id: "T1" }] });
   const inbox = await (await appGet(app, "/api/inbox")).json();

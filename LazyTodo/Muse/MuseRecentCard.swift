@@ -15,7 +15,7 @@ struct MuseRecentCard: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Image(systemName: "sparkles").foregroundStyle(.orange)
-                        Text("Muse 剛幫你加了 \(records.count) 件")
+                        Text("AI 剛幫你加了 \(records.count) 件")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.white)
                         Spacer()

@@ -319,6 +319,92 @@ final class MuseBridgeTests: XCTestCase {
         XCTAssertFalse(s.today.isEmpty)
     }
 
+    // MARK: 1.1.0 安全：待確認、衝突、筆記保護
+
+    func testDecodeSafetyFields() throws {
+        let i = try item(#"{"id":"a","kind":"action","action":"todo_edit","targetId":"x","title":"","confirm":"batch","expect":{"title":"交報告","due":""},"source":"claude"}"#)
+        XCTAssertEqual(i.confirm, "batch")
+        XCTAssertEqual(i.expect?["title"], "交報告")
+        XCTAssertEqual(i.source, "claude")
+    }
+
+    func testDeletesAlwaysNeedConfirmEvenFromOldWorker() throws {
+        let t = TodoItem(title: "交報告")
+        context.insert(t)
+        try context.save()
+        let del = try item(#"{"id":"a","kind":"action","action":"todo_delete","targetId":"\#(t.id.uuidString)","title":""}"#)
+        XCTAssertEqual(MuseConfirm.reason(for: del, in: context), "delete")
+        let done = try item(#"{"id":"b","kind":"action","action":"todo_complete","targetId":"\#(t.id.uuidString)","title":""}"#)
+        XCTAssertNil(MuseConfirm.reason(for: done, in: context))
+        let batch = try item(#"{"id":"c","kind":"action","action":"todo_complete","targetId":"\#(t.id.uuidString)","title":"","confirm":"batch"}"#)
+        XCTAssertEqual(MuseConfirm.reason(for: batch, in: context), "batch")
+        XCTAssertNil(MuseConfirm.reason(for: try item(#"{"id":"d","kind":"todo","title":"新的"}"#), in: context))
+    }
+
+    func testConflictWhenChangedOnPhoneAfterSnapshot() throws {
+        let t = TodoItem(title: "交報告")
+        context.insert(t)
+        try context.save()
+        let edit = try item(#"{"id":"a","kind":"action","action":"todo_complete","targetId":"\#(t.id.uuidString)","title":"","expect":{"title":"交報告","due":""}}"#)
+        XCTAssertNil(MuseConfirm.reason(for: edit, in: context))
+        t.title = "交期末報告"   // 使用者在手機上改了
+        XCTAssertEqual(MuseConfirm.reason(for: edit, in: context), "conflict")
+        XCTAssertNil(MuseConfirm.reason(for: edit, in: context, touched: [t.id]), "同一批前面改過的不算衝突")
+    }
+
+    func testPendingQueueAddRemoveAndApprove() async throws {
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: MuseConfirm.key)
+        defer { defaults.removeObject(forKey: MuseConfirm.key) }
+        let t = TodoItem(title: "買電池")
+        context.insert(t)
+        try context.save()
+        let del = try item(#"{"id":"q1","kind":"action","action":"todo_delete","targetId":"\#(t.id.uuidString)","title":"","label":"刪除待辦","source":"claude"}"#)
+        let p = MuseConfirm.pending(del, reason: "delete", in: context)
+        XCTAssertEqual(p.name, "買電池")
+        XCTAssertEqual(p.sourceName, "Claude")
+        MuseConfirm.add([p, p])
+        XCTAssertEqual(MuseConfirm.load().count, 1)
+        XCTAssertFalse(t.isDone)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<TodoItem>()), 1, "還沒按之前不會刪")
+        let ok = await MuseConfirm.approve(p, in: context)
+        XCTAssertTrue(ok)
+        XCTAssertTrue(MuseConfirm.load().isEmpty)
+        MuseConfirm.add([p])
+        MuseConfirm.reject(p)
+        XCTAssertTrue(MuseConfirm.load().isEmpty)
+    }
+
+    func testNoteEditDoesNotReplaceLongOrRichBody() throws {
+        let long = Note(text: "長筆記\n" + String(repeating: "字", count: MuseSnapshot.excerptLength + 50))
+        context.insert(long)
+        var img = Block(.image)
+        img.photo = "a.jpg"
+        let rich = Note(text: "")
+        rich.blocks = [Block(.text, text: "有圖"), img]
+        rich.text = "有圖筆記\n有圖"
+        context.insert(rich)
+        let short = Note(text: "短筆記\n一行")
+        context.insert(short)
+        try context.save()
+        XCTAssertTrue(long.museTruncated)
+        XCTAssertTrue(rich.museRich)
+        XCTAssertFalse(short.museRich || short.museTruncated)
+
+        for n in [long, rich] {
+            let before = n.blocksOrLegacy.count
+            MuseApply.apply(try item(#"{"id":"e","kind":"action","action":"note_edit","targetId":"\#(n.id.uuidString)","title":"","body":"全部換掉"}"#), in: context)
+            XCTAssertEqual(n.blocksOrLegacy.count, before, "內容沒被換掉")
+            XCTAssertFalse(n.bodyText.contains("全部換掉"))
+        }
+        MuseApply.apply(try item(#"{"id":"f","kind":"action","action":"note_edit","targetId":"\#(short.id.uuidString)","title":"","body":"新內容"}"#), in: context)
+        XCTAssertEqual(short.blocks.map(\.text), ["新內容"])
+
+        let snap = MuseSnapshot.build(context)
+        XCTAssertEqual(snap.notes.first { $0.id == long.id.uuidString }?.truncated, true)
+        XCTAssertEqual(snap.notes.first { $0.id == rich.id.uuidString }?.rich, true)
+    }
+
     // MARK: 1.1：名稱比對嚴格化、回報結果、makeTodo、花費／器材／課程修改
 
     private struct Named { var name: String }

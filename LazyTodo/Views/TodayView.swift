@@ -45,6 +45,12 @@ struct TodayView: View {
         return !MuseActivity.visible().isEmpty
     }
 
+    /// AI 送來、等你按確認的修改。
+    private var museHasPending: Bool {
+        _ = muse.activityTick
+        return !MuseConfirm.load().isEmpty
+    }
+
     private static let clipKey = "lazytodo.lastClipCount"
 
     struct SplitCard: Identifiable {
@@ -71,6 +77,7 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     header
                     ClassActiveBanner { ClassRecorder.shared.open() }
+                    if museHasPending { MuseConfirmCard() }
                     if museHasRecent { MuseRecentCard() }
                     if let w = Persistence.warning {
                         Label(w, systemImage: "exclamationmark.triangle.fill")
