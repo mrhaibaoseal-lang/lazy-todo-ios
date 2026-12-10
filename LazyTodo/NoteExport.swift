@@ -128,6 +128,10 @@ enum NoteExport {
                     divider()
                 case .image:
                     if let n = b.photo, let img = PhotoStore.load(n, thumb: false) { image(img) }
+                case .icon:
+                    let r = ImageRenderer(content: IconView(ref: b.icon, size: 96))
+                    r.scale = 2
+                    if let img = r.uiImage { image(img, maxHeight: 96) }
                 case .cameraPlan:
                     if let p = b.plan, let d = PlanImage.render(p, aspect: 4.0 / 3.0), let img = UIImage(data: d) { image(img) }
                 case .storyboard:
