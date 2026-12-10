@@ -219,7 +219,10 @@ final class LazyTodoUITests: XCTestCase {
         app.buttons["分鏡"].tap()
         let frame = app.staticTexts["1"].firstMatch
         XCTAssertTrue(frame.waitForExistence(timeout: 10), "分鏡筆記裡找不到第 1 格")
-        frame.tap()
+        frame.press(forDuration: 1.2)   // 長按草圖 → 選單「畫這格」
+        let draw = app.buttons["畫這格"]
+        XCTAssertTrue(draw.waitForExistence(timeout: 5), "長按分鏡草圖沒有出現選單")
+        draw.tap()
         addCustomProp()
         app.navigationBars["機位圖"].buttons["完成"].tap()
         XCTAssertTrue(app.staticTexts["1"].firstMatch.waitForExistence(timeout: 10), "按完成後沒有回到分鏡")
