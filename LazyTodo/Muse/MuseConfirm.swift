@@ -49,8 +49,11 @@ enum MuseConfirm {
 
     static func add(_ new: [MusePendingConfirm], _ defaults: UserDefaults = .standard) {
         var list = load(defaults)
-        let have = Set(list.map(\.id))
-        list += new.filter { !have.contains($0.id) }
+        var have = Set(list.map(\.id))
+        for p in new where !have.contains(p.id) {
+            list.append(p)
+            have.insert(p.id)
+        }
         save(list, defaults)
     }
 
