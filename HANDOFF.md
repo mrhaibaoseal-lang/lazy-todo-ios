@@ -110,3 +110,9 @@
 
 ## 建議模型
 - 一般功能開發 Sonnet；CI 卡關或架構問題用 Opus。
+
+- **2026-12-10 AI 功能規劃定案（全部要做）**：規格在 `正式版計畫.md` 最後一節「AI 功能」，草稿 https://claude.ai/artifact/TDxcNZpe5MbiRV1gPVHRDb （原始檔 `design/ai-features/`）。
+  - A 線（Muse）交給 Muse 橋接工作串（PR #22 那條），這裡不重做。
+  - B（iOS 26 Foundation Models 本機模型，不可用時退回規則）＋C（交給 Gemini 等再貼回，和課堂筆記 L3／L4 共用 `MarkdownImporter`／提示詞庫）分 4 個 PR，見規格最後「建議拆 PR」。
+  - 不要動設定頁的 Muse 連接區段與同步程式；AI 開關放設定頁獨立「AI」區段。
+  - 待使用者回答 iPhone 型號（B 需 iPhone 15 Pro 以上）。

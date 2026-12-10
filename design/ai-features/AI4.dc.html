@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>B4 收據截圖記一筆</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.f{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-top:1px solid #2c2c2e;font-size:16px}
+.f span:first-child{color:#a1a1a6}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#000;color:#f5f5f7;font-family:-apple-system,system-ui,'PingFang TC',sans-serif;padding:56px 20px 24px;display:flex;flex-direction:column;gap:16px;overflow:hidden">
+<div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:17px;color:#ffb340">取消</span><span style="font-size:17px;font-weight:600">記一筆</span><span style="font-size:17px;color:#ffb340;font-weight:600">存</span></div>
+<div style="background:#f2efe6;border-radius:14px;height:250px;padding:18px 20px;box-sizing:border-box;color:#222;font-family:ui-monospace,Menlo,monospace;font-size:13px;line-height:1.6;position:relative">
+<p style="margin:0;text-align:center;font-weight:700">全聯福利中心 木柵店</p>
+<p style="margin:6px 0 0">電子發票證明聯</p>
+<p style="margin:0">2026-12-10 18:42</p>
+<p style="margin:10px 0 0">鮮奶 936ml　　　 89</p>
+<p style="margin:0">吐司　　　　　　 45</p>
+<p style="margin:0">衛生紙 12 入　　189</p>
+<p style="margin:10px 0 0;font-weight:700">總計　　　　　 $323</p>
+<div style="position:absolute;left:14px;right:14px;top:182px;height:26px;border:2px solid #ff9f0a;border-radius:6px"></div>
+<div style="position:absolute;left:14px;right:14px;top:12px;height:26px;border:2px solid #ff9f0a;border-radius:6px"></div>
+</div>
+<p style="margin:0;font-size:13px;color:#a1a1a6">從照片讀出來的（本機），不對就點一下改</p>
+<div style="background:#1c1c1e;border-radius:16px;padding:4px 16px">
+<div class="f" style="border-top:0"><span>金額</span><span style="font-size:22px;font-weight:700">$323</span></div>
+<div class="f"><span>店家</span><span>全聯 木柵店</span></div>
+<div class="f"><span>類別</span><span>日用品</span></div>
+<div class="f"><span>日期</span><span>今天 18:42</span></div>
+<div class="f"><span>連到</span><span style="color:#ffb340">購物清單：勾掉鮮奶、吐司</span></div>
+</div>
+<p style="margin:0;font-size:13px;line-height:1.5;color:#a1a1a6">入口：今日輸入框旁的相機、分享選單傳截圖（轉帳、LINE Pay 也可）。購物清單上有同名的東西會順便打勾。</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>
