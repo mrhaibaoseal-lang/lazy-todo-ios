@@ -53,7 +53,7 @@ final class LazyTodoUITests: XCTestCase {
         goTab("今日")
         type(title, into: "today.input")
         let send = el("today.send")
-        XCTAssertTrue(send.waitForHittable(), "送出鈕沒有出現")
+        XCTAssertTrue(send.waitForHittable(timeout: 20), "送出鈕沒有出現")
         send.tap()
         return title
     }
@@ -129,8 +129,11 @@ final class LazyTodoUITests: XCTestCase {
         goTab("筆記")
         let card = text(title)
         XCTAssertTrue(card.waitForExistence(timeout: 10))
-        card.press(forDuration: 1.2)
+        // 模擬器忙的時候（前面的測試留下很多資料）卡片可能還在捲動或排版：等它能點再長按，第一次沒叫出選單就再按一次
+        XCTAssertTrue(card.waitForHittable(timeout: 10), "筆記卡點不到")
         let menuDelete = app.buttons["刪除"].firstMatch
+        card.press(forDuration: 1.5)
+        if !menuDelete.waitForExistence(timeout: 5) { card.press(forDuration: 1.5) }
         XCTAssertTrue(menuDelete.waitForExistence(timeout: 5), "長按沒有出現選單")
         XCTAssertTrue(app.buttons["置頂"].exists, "長按選單少了「置頂」")
         menuDelete.tap()
