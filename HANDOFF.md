@@ -121,3 +121,5 @@
 - 程式在 `LazyTodo/AI/`。`LocalAI.swift`：`AIFeature` 開關（UserDefaults `lazytodo.ai.<功能>`，預設開）、`LocalAI.status`（不可用原因）、`LocalAI.engine(for:)`（關掉或不可用回 nil → 呼叫端退回規則）、`AIEngine` protocol（每個 PR 加方法）、`AppleAIEngine`（`@Generable` 結構化輸出）、`FakeAIEngine`（測試；介面測試用 launch 環境變數 `LAZYTODO_FAKE_AI=1` 開）、`LocalAI.chunks` 長文切段。
 - FoundationModels 用 `-weak_framework` 弱連結（project.yml），部署目標仍 iOS 17。
 - PR①：設定頁「AI」區段（`AISettingsSection`，插在「內容」下面，不碰 Muse 連接區段）；B1 `SmartSplit`＋`SmartSplitSheet`（今日輸入框、待辦輸入框單行；日期／重複／#清單／! 一律由規則從模型抄回的 phrase 解析，模型不換算日期）；B5 `VoiceInput`（iOS 26 SpeechAnalyzer，不支援就退回 SFSpeechRecognizer zh-TW；按住說話放開結束，文字放進輸入框讓使用者改完再送，不自動送出）。分享選單文字維持規則（擴充功能記憶體有限）。
+- PR②：B4 `ReceiptReader`＋`ReceiptSheet`（今日輸入框左邊照片鈕改成選單「截圖存成筆記／收據記一筆」；清單編輯器的掃收據也走這裡；分享選單傳圖片可打開「這是收據」→ 照片存 App Group、檔名放 `PendingReceipts`，App 回前景時讀）。模型給的金額在 OCR 文字裡找不到就改用規則金額（防亂編）。和「要買」清單未勾的行相似 → 預設「順便打勾」，打勾的行 expenseID 連到這筆收據（不重記）。B3 `DrawerAI`：關鍵字沒把握（沒命中或同分）才問模型；今日頁存完補猜、回前景對最近一天沒分類的筆記補猜（問過的記在 `lazytodo.ai.drawerTried`）；只改「未分類」的，不蓋掉分享選單裡使用者選的抽屜。
+

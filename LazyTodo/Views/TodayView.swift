@@ -29,6 +29,11 @@ struct TodayView: View {
     @State private var editSpend: ExpenseDraft?
     @State private var showSpend = false
     @State private var splitCard: SplitCard?
+    @State private var receiptCard: ReceiptCard?
+    @State private var receiptPicker = false
+    @State private var receiptItem: PhotosPickerItem?
+    @State private var notePicker = false
+    @State private var foregroundBusy = false
     @EnvironmentObject private var router: AppRouter
 
     private static let clipKey = "lazytodo.lastClipCount"
@@ -95,6 +100,25 @@ struct TodayView: View {
                 if let result { showPlainToast(result) } else { saveText(card.original) }
             }
         }
+        .sheet(item: $receiptCard) { c in
+            ReceiptSheet(photo: c.photo, guess: c.guess, matches: c.matches, projectID: c.projectID) { e, ids in
+                ReceiptReader.tick(ids, expense: e.id, in: notes, ctx: context)
+                showMoneyToast(e)
+            }
+        }
+        .photosPicker(isPresented: $notePicker, selection: $photoItems, maxSelectionCount: 4, matching: .images)
+        .photosPicker(isPresented: $receiptPicker, selection: $receiptItem, matching: .images)
+        .onChange(of: receiptItem) { _, item in
+            guard let item else { return }
+            receiptItem = nil
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self) else { return }
+                toast = Toast(text: "讀收據中…", note: nil)
+                let r = await ReceiptReader.read(data)
+                toast = nil
+                openReceipt(r.guess, photo: r.photo)
+            }
+        }
         .sheet(item: $editSpend) { d in
             ExpenseEditSheet(initial: d) { e in
                 input = ""
@@ -112,8 +136,12 @@ struct TodayView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { inputFocused = true }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { checkClipboard() }
+            if phase == .active {
+                checkClipboard()
+                Task { await afterForeground() }
+            }
         }
+        .task { await afterForeground() }
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             Task { await importPhotos(items) }
@@ -167,12 +195,16 @@ struct TodayView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            PhotosPicker(selection: $photoItems, maxSelectionCount: 4, matching: .images) {
+            Menu {
+                Button { notePicker = true } label: { Label("截圖、照片存成筆記", systemImage: "photo") }
+                Button { receiptPicker = true } label: { Label("收據／付款截圖記一筆", systemImage: "doc.text.viewfinder") }
+            } label: {
                 Image(systemName: "photo")
                     .font(.system(size: 22))
                     .foregroundStyle(Theme.secondary)
                     .frame(width: 32, height: 34)
             }
+            .accessibilityIdentifier("today.photoMenu")
             if AIFeature.voice.isOn {
                 MicButton(liveText: $input) { t in
                     input = t
@@ -224,6 +256,33 @@ struct TodayView: View {
             return
         }
         saveText(text)
+    }
+
+    /// 回前景：分享選單丟進來的收據 → 確認頁；剛收進來沒分類的筆記 → 問 AI 補猜。
+    private func afterForeground() async {
+        guard !foregroundBusy else { return }
+        foregroundBusy = true
+        defer { foregroundBusy = false }
+        if receiptCard == nil, let name = PendingReceipts.popFirst() {
+            toast = Toast(text: "讀收據中…", note: nil)
+            if let g = await ReceiptReader.read(photo: name) {
+                toast = nil
+                openReceipt(g, photo: name)
+                return
+            }
+            toast = nil
+        }
+        if let hit = await DrawerAI.sweep(in: context) {
+            let t = Toast(text: "幫你把「\(hit.0.headline.prefix(12))」放到「\(hit.1.name)」", note: hit.0)
+            toast = t
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if toast?.id == t.id { toast = nil }
+        }
+    }
+
+    private func openReceipt(_ g: ReceiptGuess, photo: String?) {
+        let buy = notes.filter { $0.drawer?.name == "要買" }
+        receiptCard = ReceiptCard(photo: photo, guess: g, matches: ReceiptReader.matches(items: g.items, in: buy), projectID: nil)
     }
 
     private func showPlainToast(_ text: String) {
@@ -319,8 +378,22 @@ struct TodayView: View {
         WidgetSync.refresh(context)
         showToast(for: outcome)
         if let note = outcome.note, note.kindRaw == "url" {
-            Task { await Capture.enrich(note, in: context) }
+            Task {
+                await Capture.enrich(note, in: context)
+                await refineDrawer(note)
+            }
+        } else if let note = outcome.note {
+            Task { await refineDrawer(note) }
         }
+    }
+
+    /// B3：關鍵字沒把握 → 問 AI；換了抽屜就提示（可以按「改抽屜」）。
+    private func refineDrawer(_ note: Note) async {
+        guard let d = await DrawerAI.refine(note, in: context) else { return }
+        let t = Toast(text: "幫你放到「\(d.name)」", note: note)
+        toast = t
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        if toast?.id == t.id { toast = nil }
     }
 
     private func showToast(for outcome: CaptureOutcome) {

@@ -79,6 +79,10 @@ enum LocalAIStatus: Equatable {
 protocol AIEngine {
     /// B1：一句話拆成多件。
     func splitInput(_ text: String) async throws -> [AIInputItem]
+    /// B4：收據／付款截圖的 OCR 文字 → 店家、合計、日期、類別、品項。
+    func readReceipt(_ text: String) async throws -> ReceiptGuess
+    /// B3：從抽屜名稱裡挑一個；都不像回 nil。
+    func pickDrawer(_ text: String, names: [String]) async throws -> String?
 }
 
 enum LocalAI {
@@ -160,6 +164,18 @@ struct FakeAIEngine: AIEngine {
     func splitInput(_ text: String) async throws -> [AIInputItem] {
         SmartSplit.ruleSplit(text)
     }
+
+    func readReceipt(_ text: String) async throws -> ReceiptGuess {
+        var g = ReceiptReader.fallback(text)
+        g.items = text.components(separatedBy: .newlines).filter { MoneyParser.parseLine($0).price != nil && !$0.contains("合計") && !$0.contains("總計") }
+            .map { MoneyParser.parseLine($0).title }.filter { !$0.isEmpty }
+        return g
+    }
+
+    /// 文字裡有抽屜名稱的第一個字就選它（測試用的簡單規則）。
+    func pickDrawer(_ text: String, names: [String]) async throws -> String? {
+        names.first { n in n.contains(where: { text.contains($0) }) }
+    }
 }
 
 // MARK: - Apple 本機模型
@@ -194,6 +210,55 @@ struct AppleAIEngine: AIEngine {
                         title: g.title, phrase: g.phrase, amount: g.amount, category: g.category, list: nil)
         }
     }
+}
+
+@available(iOS 26.0, *)
+extension AppleAIEngine {
+    func readReceipt(_ text: String) async throws -> ReceiptGuess {
+        let s = session("""
+        下面是收據、發票、或轉帳／LINE Pay／街口付款截圖用文字辨識讀出來的文字（可能有錯字、順序亂）。
+        找出：店家名稱、實際付的總金額（合計／總計／付款金額，不是單項）、日期（照抄收據上的寫法）、支出分類、買了哪些品項（只要名稱）。
+        看不出來的欄位留空，不要猜。
+        """)
+        let r = try await s.respond(to: "收據文字：\n\(text)", generating: GenReceipt.self)
+        let c = r.content
+        var g = ReceiptGuess()
+        g.store = c.store
+        g.total = c.total
+        g.date = c.date.flatMap { ReceiptReader.date(in: $0) }
+        g.category = ExpenseCategory.allCases.first { $0.name == c.category } ?? .other
+        g.items = c.items
+        return g
+    }
+
+    func pickDrawer(_ text: String, names: [String]) async throws -> String? {
+        let s = session("幫使用者把一則筆記放進最適合的抽屜（分類）。只能從清單裡選一個名稱照抄；都不適合就回答「都不像」。")
+        let r = try await s.respond(to: "抽屜：\(names.joined(separator: "、"))\n筆記：\(text.prefix(1200))", generating: GenDrawerPick.self)
+        let name = r.content.drawer.trimmingCharacters(in: .whitespacesAndNewlines)
+        return DrawerGuesser.match(name, in: names)
+    }
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenReceipt {
+    @Guide(description: "店家名稱，看不出來就空字串")
+    var store: String
+    @Guide(description: "實際付的總金額，新台幣整數元")
+    var total: Int?
+    @Guide(description: "收據上的日期，照抄，例如 2026-12-10 或 115/12/10；沒有就不填")
+    var date: String?
+    @Guide(description: "分類：吃的、交通、器材租借、道具耗材、場地、印刷、生活、其他")
+    var category: String
+    @Guide(description: "買的品項名稱，最多 15 個")
+    var items: [String]
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct GenDrawerPick {
+    @Guide(description: "抽屜名稱（照抄清單裡的一個），或「都不像」")
+    var drawer: String
 }
 
 @available(iOS 26.0, *)
