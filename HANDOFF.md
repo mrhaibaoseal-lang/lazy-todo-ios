@@ -146,6 +146,16 @@
   - A6 Worker 工具 `lazytodo_summary(period: week|month)`（`summarize()` 純函式，從快照算）。
 - 之後可做：OAuth（如果 Muse 只收 OAuth）、推播（現在要打開 App 才生效）。
 
+- **2026-12-10 安全修正＋Claude 專用 token（分支 claude/muse-claude-safety，Worker 1.1.0）**：工作串「規劃讓 Claude 接上 IMBROKESF 記帳 App」交辦；使用者目標是 Muse＋Claude 一起當個人助理，先修懶人待辦的四個問題再接其他 App。
+  - 重送防重複：`muse_inbox.fingerprint`（kind＋排序後 JSON 的 SHA-256），10 分鐘內或還沒 ack 的同內容略過。
+  - 刪除要確認：Worker 標 `confirm`（delete／batch／rewrite）；App `MuseConfirm` 不管 Worker 版本，三種刪除一律放 `lazytodo.muse.awaitingConfirm`，今日頁 `MuseConfirmCard`（在 `MuseRecentCard` 上面）每行「執行／不要」＋全部執行／全部不要。中斷連接會清掉待確認。
+  - note_edit 整篇換內容：快照筆記多 `truncated`／`rich`；Worker 拒絕（舊 App 沒欄位時摘錄滿 1000 字當作截斷）；App `MuseApply` 也檢查 `Note.museRich`／`museTruncated`，不換內容只改其他欄位。短的純文字筆記可以換，但要確認（rewrite）。
+  - 快照過期衝突：`lazytodo_change` 的 id 必須在快照裡；Worker 附 `expect`（格式同快照），App 套用前比對，不一樣＝`conflict` 進待確認。同一批前面已改過的對象不算衝突。
+  - Claude token：`POST/DELETE /api/claude-token`（App token 驗證），`ltc_`，D1 `muse_config.claude_token_hash`；MCP 接受 Muse 或 Claude token，收件匣 `source` 記 `claude`／`muse`。App 設定頁「Claude」區段產生／複製／換新／停用。
+  - 測試：Worker 15 個（新增 6 個）；Swift `MuseBridgeTests` 新增 5 個（CI 驗證，本機沒編譯）。
+  - 沒驗證：Claude 自訂連接器實際接法（網址內含 token、驗證留空）；卡片在實機的樣子。
+  - 下一步（使用者還沒決定）：ImbrokeAF（記帳，repo `pocket-guardian`）另開端點、不共用 INGEST_TOKEN，唯讀或讓 AI 新增要再問；懶人待辦用 App Group 彙整班表／起床／練壯；公開 repo 的個人資料要清掉。
+
 - **2026-12-10 AI 功能規劃定案（全部要做）**：規格在 `正式版計畫.md` 最後一節「AI 功能」，草稿 https://claude.ai/artifact/TDxcNZpe5MbiRV1gPVHRDb （原始檔 `design/ai-features/`）。
   - A 線（Muse）交給 Muse 橋接工作串（PR #22 那條），這裡不重做。
   - B（iOS 26 Foundation Models 本機模型，不可用時退回規則）＋C（交給 Gemini 等再貼回，和課堂筆記 L3／L4 共用 `MarkdownImporter`／提示詞庫）分 4 個 PR，見規格最後「建議拆 PR」。

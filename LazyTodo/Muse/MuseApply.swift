@@ -312,7 +312,8 @@ enum MuseApply {
                 blocks += (item.items ?? []).map { MarkdownBlocks.checklistLine($0) }
             } else {
                 if !newTitle.isEmpty { title = newTitle }
-                if let b = item.body { blocks = MarkdownBlocks.parse(b) }
+                // 整篇換內容：AI 沒看到全文、或有圖片／分鏡等 Markdown 表達不出來的東西時不換（避免吃掉內容）
+                if let b = item.body, !n.museRich, !n.museTruncated { blocks = MarkdownBlocks.parse(b) }
                 if let d = clearable(item.drawer) {
                     let drawers = (try? context.fetch(FetchDescriptor<Drawer>())) ?? []
                     n.drawer = match(d, in: drawers, name: { $0.name })
