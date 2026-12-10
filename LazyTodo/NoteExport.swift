@@ -112,6 +112,11 @@ enum NoteExport {
                     text(b.text, font: body, indent: indent)
                 case .bullet:
                     text("•  " + b.text, font: body, indent: indent)
+                case .gear:
+                    let g = b.gear ?? GearInfo()
+                    let mark = g.status == "packed" ? "📦  " : (g.status == "back" ? "☑︎  " : "☐  ")
+                    let tag = g.ownership == "own" ? "" : "（\(GearInfo.ownershipName(g.ownership))\(g.lender.isEmpty ? "" : "・" + g.lender)）"
+                    text(mark + b.text + tag, font: body, indent: indent)
                 case .todo:
                     text((b.checked ? "☑︎  " : "☐  ") + b.text, font: body, color: b.checked ? .gray : .black, indent: indent)
                 case .callout:
@@ -128,6 +133,10 @@ enum NoteExport {
                     divider()
                 case .image:
                     if let n = b.photo, let img = PhotoStore.load(n, thumb: false) { image(img) }
+                case .icon:
+                    let r = ImageRenderer(content: IconView(ref: b.icon, size: 96))
+                    r.scale = 2
+                    if let img = r.uiImage { image(img, maxHeight: 96) }
                 case .cameraPlan:
                     if let p = b.plan, let d = PlanImage.render(p, aspect: 4.0 / 3.0), let img = UIImage(data: d) { image(img) }
                 case .storyboard:

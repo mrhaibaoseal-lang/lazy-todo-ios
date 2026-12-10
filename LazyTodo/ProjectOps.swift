@@ -149,6 +149,15 @@ enum ProjectOps {
 
 /// 選擇性同步到 iPhone 行事曆（EventKit）。
 enum CalendarSync {
+    /// 里程碑／專案刪掉時，順便把行事曆上對應的事件刪掉（沒開同步就什麼都不做）。
+    static func removeEvents(_ ids: [String]) {
+        guard !ids.isEmpty, EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return }
+        let store = EKEventStore()
+        for id in ids {
+            if let e = store.event(withIdentifier: id) { try? store.remove(e, span: .thisEvent) }
+        }
+    }
+
     @MainActor
     static func sync(_ project: Project, context: ModelContext) async {
         let store = EKEventStore()

@@ -7,9 +7,11 @@ struct NoteEditorView: View {
     @Bindable var note: Note
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Drawer.sortIndex) private var drawers: [Drawer]
     @Query private var allProjects: [Project]
     @Query(sort: \UserTemplate.createdAt) private var userTemplates: [UserTemplate]
+    @Query private var allExpenses: [Expense]
 
     @State private var title = ""
     @State private var blocks: [Block] = []
@@ -25,6 +27,22 @@ struct NoteEditorView: View {
     @State private var refs: [Note] = []
     @State private var parsedDate: Date?
     @State private var shareURL: URL?
+    // 購物清單
+    @State private var listFilter: ExpenseCategory?
+    @State private var showBought = false
+    @State private var pricePrompt: BlockRef?
+    @State private var uncheckPrompt: BlockRef?
+    @State private var addLine = ""
+    @State private var scanItem: PhotosPickerItem?
+    @State private var showScan = false
+    @State private var receiptDraft: ExpenseDraft?
+    @FocusState private var addLineFocused: Bool
+    // 器材單
+    @State private var gearFilter: String?
+    @State private var showGearPick = false
+    @State private var showGearLibrary = false
+
+    struct BlockRef: Identifiable { let id: UUID }
 
 
     var body: some View {
@@ -37,12 +55,17 @@ struct NoteEditorView: View {
 
     private var editorBody: some View {
         NavigationStack {
-            BlockEditorSurface(blocks: $blocks, isScript: note.isScript, allowSubpage: true, currentNoteID: note.id) {
+            BlockEditorSurface(blocks: $blocks, isScript: note.isScript, allowSubpage: true, currentNoteID: note.id,
+                               shopping: isShopping, hiddenIDs: hiddenIDs) {
                 headerView
             } footer: {
                 referencedBy
             }
+            .environment(\.shoppingList, isShopping)
             .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .bottom) {
+                if isShopping { addLineBar }
+            }
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: load)
@@ -59,8 +82,47 @@ struct NoteEditorView: View {
             }
         }
         // 打字時只改畫面；停 0.5 秒才寫進資料庫（並存備份草稿），不會每個字都重畫整個 App
-        .onChange(of: blocks) { _, _ in scheduleSave() }
-        .onChange(of: title) { _, _ in scheduleSave() }
+        .onChange(of: blocks) { old, new in
+            syncMoney(old, new)
+            syncGear(old, new)
+            scheduleSave()
+        }
+        .sheet(isPresented: $showGearPick) { GearPickSheet { addGear($0) } }
+        .sheet(isPresented: $showGearLibrary) { GearLibraryView() }
+        .sheet(item: $pricePrompt) { r in
+            PriceEditSheet(block: blockBinding(r.id), title: "買了！花多少？")
+        }
+        .confirmationDialog("也刪掉那筆支出嗎？", isPresented: Binding(get: { uncheckPrompt != nil }, set: { if !$0 { uncheckPrompt = nil } }),
+                            titleVisibility: .visible) {
+            Button("刪掉支出", role: .destructive) {
+                guard let id = uncheckPrompt?.id else { return }
+                MoneyOps.delete(blocks.find(id)?.expenseID, in: context)
+                blocks.mutate(id) { $0.expenseID = nil }
+                uncheckPrompt = nil
+            }
+            Button("留著（真的有買）", role: .cancel) { uncheckPrompt = nil }
+        } message: {
+            Text("這一項取消勾選了。之前勾掉時記的那筆支出要一起刪掉嗎？")
+        }
+        .photosPicker(isPresented: $showScan, selection: $scanItem, matching: .images)
+        .onChange(of: scanItem) { _, item in
+            guard let item else { return }
+            Task { await scanReceipt(item) }
+        }
+        .sheet(item: $receiptDraft) { ExpenseEditSheet(initial: $0) }
+        .onChange(of: title) { _, t in
+            // 標題只能一行：按換行會讓第二行在下次打開時不見
+            if t.contains("\n") { title = t.replacingOccurrences(of: "\n", with: " "); return }
+            scheduleSave()
+        }
+        // 切到別的 App、鎖螢幕：馬上存（不等 0.5 秒），被系統關掉也不會掉字
+        .onChange(of: scenePhase) { _, phase in
+            guard phase != .active, loaded, !deleted, !note.isGone else { return }
+            saveTask?.cancel()
+            DraftBackup.save(note.id, title: title, blocks: blocks)
+            persist()
+            try? context.save()
+        }
         .onDisappear { finish() }
         .sheet(item: $shareURL) { ActivityView(items: [$0]) }
         .alert("存成範本", isPresented: $savingTemplate) {
@@ -92,6 +154,8 @@ struct NoteEditorView: View {
         loaded = true
         let lines = note.text.components(separatedBy: "\n")
         title = lines.first ?? ""
+        // 沒有標題的筆記：text 只有內文，第一行不是標題（不然每次打開都會把內文第一行複製成標題）
+        if note.hasBlocks, !note.text.isEmpty, note.text == note.blocks.plainText { title = "" }
         refs = ReferenceIndex.referencing(note, in: (try? context.fetch(FetchDescriptor<Note>())) ?? [])
         if let d = DraftBackup.load(note.id), d.savedAt > note.updatedAt.addingTimeInterval(1) {
             // 上次沒存進資料庫就中斷（例如當機）：用備份草稿救回來
@@ -119,7 +183,8 @@ struct NoteEditorView: View {
     private func persist() {
         guard loaded, !deleted else { return }
         note.blocks = blocks
-        if note.kindRaw != "url" {
+        // 網址、PDF 筆記保留原本的種類（不然 PDF 會變成一般筆記、看不到原檔）
+        if note.kindRaw != "url" && note.kindRaw != "pdf" {
             let names = blocks.filter { $0.type == .image }.compactMap { $0.photo }
             note.photoFileNames = names
             note.kindRaw = names.isEmpty ? "text" : "photo"
@@ -220,8 +285,18 @@ struct NoteEditorView: View {
                 TextField("標題", text: $title, axis: .vertical)
                     .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(.white)
+                    .accessibilityIdentifier("editor.title")
             }
             chips
+            if hasGear {
+                GearSummaryCard(lines: blocks.gearLines, filter: $gearFilter,
+                                onLibrary: { showGearLibrary = true }, onKit: { showGearPick = true })
+            }
+            if isShopping {
+                ListTotalsCard(totals: listTotals, budget: note.project?.budget, budgetSpent: projectSpent,
+                               categories: listCategories, filter: $listFilter, showBought: $showBought,
+                               onScan: { showScan = true })
+            }
         }
     }
 
@@ -364,6 +439,193 @@ struct NoteEditorView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(color.opacity(0.18), in: Capsule())
+    }
+
+    // MARK: - 購物清單（M1）
+
+    /// 「要買」抽屜的筆記，或有任何一行填了價錢。
+    private var isShopping: Bool {
+        guard !note.isScript else { return false }
+        return note.drawer?.name == "要買" || blocks.contains { $0.type == .todo && $0.price != nil }
+    }
+
+    private func lineCategory(_ b: Block) -> ExpenseCategory {
+        b.categoryKey.flatMap(ExpenseCategory.init(rawValue:)) ?? ExpenseCategory.guess(b.text) ?? MoneyOps.defaultCategory(note)
+    }
+
+    private var listCategories: [ExpenseCategory] {
+        let used = Set(blocks.filter { $0.type == .todo }.map(lineCategory))
+        return ExpenseCategory.allCases.filter { used.contains($0) }
+    }
+
+    private var hiddenIDs: Set<UUID> {
+        var out = Set<UUID>()
+        if let f = gearFilter {
+            out.formUnion(blocks.filter { $0.type == .gear && ($0.gear?.status ?? "need") != f }.map(\.id))
+        }
+        guard isShopping else { return out }
+        return out.union(blocks.filter { b in
+            guard b.type == .todo else { return false }
+            if b.checked && !showBought { return true }
+            if let f = listFilter, lineCategory(b) != f { return true }
+            return false
+        }.map(\.id))
+    }
+
+    private var listTotals: ListTotals {
+        let ids = Set(blocks.flattened.compactMap(\.expenseID))
+        var spent: [UUID: Int] = [:]
+        for e in allExpenses where ids.contains(e.id) && !e.isGone { spent[e.id] = e.amount }
+        return ListTotals.compute(blocks, spent: spent)
+    }
+
+    private var projectSpent: Int {
+        guard let pid = note.project?.id else { return 0 }
+        return allExpenses.filter { !$0.isGone && $0.projectID == pid && $0.countsAsSpending }.reduce(0) { $0 + $1.amount }
+    }
+
+    private func blockBinding(_ id: UUID) -> Binding<Block> {
+        Binding(get: { blocks.find(id) ?? Block(.todo) }, set: { nb in blocks.mutate(id) { $0 = nb } })
+    }
+
+    /// 勾掉＝買了 → 記一筆支出；取消勾選 → 問要不要刪那筆；已買的改價錢 → 支出金額跟著改。
+    private func syncMoney(_ old: [Block], _ new: [Block]) {
+        guard loaded, !deleted, !note.isGone else { return }
+        let before = Dictionary(old.flattened.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var links: [(UUID, UUID)] = []
+        for b in new.flattened where b.type == .todo {
+            guard let o = before[b.id] else { continue }
+            if b.checked, b.expenseID == nil, (!o.checked || o.lineTotal == nil) {
+                guard isShopping else { continue }
+                if b.lineTotal != nil {
+                    if let e = MoneyOps.recordPurchase(b, note: note, in: context) { links.append((b.id, e.id)) }
+                } else if !o.checked {
+                    pricePrompt = BlockRef(id: b.id)
+                }
+            } else if !b.checked, o.checked, b.expenseID != nil {
+                uncheckPrompt = BlockRef(id: b.id)
+            } else if b.checked, let eid = b.expenseID, b.lineTotal != o.lineTotal, let t = b.lineTotal,
+                      let e = MoneyOps.expense(eid, in: context) {
+                e.amount = t
+            }
+        }
+        if !links.isEmpty {
+            var bs = blocks
+            for (bid, eid) in links { bs.mutate(bid) { $0.expenseID = eid } }
+            blocks = bs
+        }
+    }
+
+    /// 底部玻璃輸入列：打「SD卡 450 x2」或貼商品網址，加一項。
+    private var addLineBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "plus.circle.fill").foregroundStyle(.green).font(.title3)
+            TextField("加一項：SD卡 450 x2，或貼商品網址", text: $addLine)
+                .focused($addLineFocused)
+                .submitLabel(.done)
+                .onSubmit(addFromBar)
+                .accessibilityIdentifier("list.addLine")
+            if !addLine.isEmpty {
+                Button("加入", action: addFromBar).font(.subheadline.weight(.bold)).foregroundStyle(.green)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 50)
+        .glass(Capsule())
+        .padding(.horizontal, 14)
+        .padding(.bottom, 6)
+    }
+
+    private func addFromBar() {
+        let raw = addLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+        addLine = ""
+        if let u = LinkTools.firstURL(in: raw), u.absoluteString == raw {
+            let b = Block(.todo, text: raw)
+            let id = b.id
+            insertLine(b)
+            Task {
+                let meta = await ProductMeta.fetch(u)
+                blocks.mutate(id) { x in
+                    if let t = meta.title { x.text = String(t.prefix(60)) + " " + raw }
+                    if x.price == nil { x.price = meta.price }
+                }
+            }
+            return
+        }
+        let r = MoneyParser.parseLine(raw)
+        var b = Block(.todo, text: r.title.isEmpty ? raw : r.title)
+        b.price = r.price
+        b.qty = r.qty
+        insertLine(b)
+        addLineFocused = true
+    }
+
+    /// 加在最後一個勾選行後面（沒有就加在最後）。
+    private func insertLine(_ b: Block) {
+        if let last = blocks.lastIndex(where: { $0.type == .todo }) {
+            // 最後一行是空的勾選行：直接填進去
+            if blocks[last].text.isEmpty && blocks[last].price == nil {
+                let keep = blocks[last].id
+                blocks[last] = b
+                blocks[last].id = keep
+            } else {
+                blocks.insert(b, at: last + 1)
+            }
+        } else {
+            blocks.append(b)
+        }
+    }
+
+    /// 拍收據：文字辨識抓「合計／總計」金額，帶進記一筆。
+    private func scanReceipt(_ item: PhotosPickerItem) async {
+        defer { scanItem = nil }
+        guard let data = try? await item.loadTransferable(type: Data.self) else { return }
+        let name = PhotoStore.save(data: data)
+        var text = ""
+        if let img = UIImage(data: data) { text = await OCR.recognize(img) }
+        var d = ExpenseDraft()
+        d.amount = MoneyParser.receiptTotal(text) ?? 0
+        d.title = title.isEmpty ? "收據" : title
+        d.category = MoneyOps.defaultCategory(note)
+        d.projectID = note.project?.id
+        d.receiptPhoto = name
+        d.kind = "receipt"
+        receiptDraft = d
+    }
+
+    // MARK: - 器材單（M2）
+
+    private var hasGear: Bool { blocks.contains { $0.type == .gear } }
+
+    private func syncGear(_ old: [Block], _ new: [Block]) {
+        guard loaded, !deleted, !note.isGone, old.contains(where: { $0.type == .gear }) || hasGear else { return }
+        let out = GearOps.sync(old: old, new: new, note: note, in: context)
+        if out != new { blocks = out }
+    }
+
+    /// 帶入套組／器材：加在最後一個器材行後面。
+    private func addGear(_ lines: [Block]) {
+        guard !lines.isEmpty else { return }
+        let existing = Set(blocks.gearLines.compactMap { $0.gear?.itemID })
+        let fresh = lines.filter { $0.gear?.itemID == nil || !existing.contains($0.gear!.itemID!) }
+        if let last = blocks.lastIndex(where: { $0.type == .gear }) {
+            // 空白的器材行先用掉
+            var rest = fresh
+            var i = 0
+            while i < blocks.count, !rest.isEmpty {
+                if blocks[i].type == .gear, blocks[i].text.isEmpty, blocks[i].gear?.itemID == nil {
+                    let keep = blocks[i].id
+                    blocks[i] = rest.removeFirst()
+                    blocks[i].id = keep
+                }
+                i += 1
+            }
+            let at = (blocks.lastIndex(where: { $0.type == .gear }) ?? last) + 1
+            blocks.insert(contentsOf: rest, at: min(at, blocks.count))
+        } else {
+            blocks.append(contentsOf: fresh)
+        }
     }
 
     // MARK: - 被哪些筆記引用

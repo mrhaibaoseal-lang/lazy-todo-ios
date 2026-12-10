@@ -23,6 +23,7 @@ struct InsertPanel: View {
             Item(id: "h1", name: "大標題", icon: "textformat.size.larger", type: .h1, keywords: "標題 h1 大"),
             Item(id: "h2", name: "小標題", icon: "textformat.size", type: .h2, keywords: "標題 h2 小"),
             Item(id: "todo", name: "勾選清單", icon: "checkmark.circle", type: .todo, keywords: "勾選 待辦 todo check"),
+            Item(id: "gear", name: "器材", icon: "camera", type: .gear, keywords: "器材 器材單 裝箱 借 租 gear"),
             Item(id: "bullet", name: "項目清單", icon: "list.bullet", type: .bullet, keywords: "清單 項目 list"),
             Item(id: "toggle", name: "收合段落", icon: "chevron.right.square", type: .toggle, keywords: "收合 摺疊 toggle"),
             Item(id: "callout", name: "提示框", icon: "lightbulb", type: .callout, keywords: "提示 底色 callout"),
@@ -35,6 +36,7 @@ struct InsertPanel: View {
             list.append(Item(id: "sub", name: "子頁面", icon: "doc.text", type: .subpage, keywords: "子頁面 頁面 page"))
         }
         // 之後的階段才有：先顯示成灰色
+        list.append(Item(id: "icon", name: "內建圖示", icon: "face.smiling", type: .icon, keywords: "圖示 貼圖 表情 emoji icon 貼紙 sticker"))
         list.append(Item(id: "img", name: "圖片", icon: "photo", type: .image, keywords: "圖片 照片 截圖 image"))
         list.append(Item(id: "cam", name: "機位圖", icon: "camera.viewfinder", type: .cameraPlan, keywords: "機位 畫板 camera"))
         list.append(Item(id: "story", name: "分鏡格", icon: "rectangle.split.3x1", type: .storyboard, keywords: "分鏡 storyboard"))

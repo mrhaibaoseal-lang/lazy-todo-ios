@@ -8,6 +8,10 @@ struct TodoRow: View {
     let onToggle: () -> Void
 
     var body: some View {
+        if todo.isGone { EmptyView() } else { row }
+    }
+
+    private var row: some View {
         HStack(alignment: .top, spacing: 12) {
             Button(action: onToggle) {
                 Image(systemName: todo.isDone ? "checkmark.circle.fill" : "circle")
@@ -15,6 +19,8 @@ struct TodoRow: View {
                     .foregroundStyle(todo.isDone ? Color.green : (todo.isFlagged ? Color.orange : Theme.secondary))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(todo.isDone ? "取消完成" : "完成")
+            .accessibilityIdentifier("todo.toggle")
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {

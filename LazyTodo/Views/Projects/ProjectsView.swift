@@ -13,6 +13,10 @@ struct ProjectCard: View {
     }
 
     var body: some View {
+        if project.isGone { EmptyView() } else { card }
+    }
+
+    private var card: some View {
         HStack(spacing: 14) {
             IconView(ref: project.icon, size: 52)
             VStack(alignment: .leading, spacing: 6) {
@@ -34,13 +38,56 @@ struct ProjectCard: View {
     }
 
     private var subtitle: String {
-        if project.milestones.isEmpty { return "\(project.notes.count) 則筆記" }
+        let ms = project.liveMilestones
+        if ms.isEmpty { return "\(project.notes.count) 則筆記" }
         let next = project.nextMilestone.map { "下一步：\($0.title)" } ?? "里程碑都完成了"
-        return "\(project.doneCount)/\(project.milestones.count)・\(next)"
+        return "\(project.doneCount)/\(ms.count)・\(next)"
     }
 }
 
-/// 筆記頁「專案」分頁：進行中的專案（進度條、倒數），已完成的收起來。
+/// 筆記頁上方橫滑的小專案卡：類型・倒數、名稱、進度條、下一步。
+struct ProjectMiniCard: View {
+    let project: Project
+
+    var body: some View {
+        if project.isGone { EmptyView() } else { card }
+    }
+
+    private var tag: String {
+        var t = project.kind.name
+        if !project.finished, let d = project.daysToDeadline {
+            t += d < 0 ? "・已過 \(-d) 天" : (d == 0 ? "・今天" : "・還有 \(d) 天")
+        }
+        return t
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(tag).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent).lineLimit(1)
+            Text(project.name).font(.headline).foregroundStyle(.white).lineLimit(1)
+            ProgressView(value: project.progress).tint(Theme.accent)
+            Text(project.nextMilestone.map { "下一步：\($0.title)" } ?? (project.liveMilestones.isEmpty ? "\(project.notes.count) 則筆記" : "里程碑都完成了"))
+                .font(.caption).foregroundStyle(Theme.secondary).lineLimit(1)
+        }
+        .padding(12)
+        .frame(width: 190, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// 「全部專案」頁（從筆記頁專案列的「全部」進來）。
+struct AllProjectsView: View {
+    var body: some View {
+        ScrollView {
+            ProjectsListView().padding(.horizontal, 18).padding(.bottom, 32)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .navigationTitle("專案")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// 全部專案清單：進行中的專案（進度條、倒數），已完成的收起來。
 struct ProjectsListView: View {
     @Query(sort: \Project.createdAt, order: .reverse) private var projects: [Project]
     @State private var showNew = false

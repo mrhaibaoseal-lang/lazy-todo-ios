@@ -94,16 +94,18 @@ struct CameraPlanCanvas: View {
                 }
 
                 // 圖示
-                ForEach($plan.items) { $item in
+                // 用 id 找（不用 ForEach($plan.items)），刪掉圖示時才不會索引超出範圍閃退
+                ForEach(plan.items) { item in
                     PlanItemView(item: item, isSelected: selected == item.id)
                         .position(x: item.x * w, y: item.y * h)
                         .gesture(
                             DragGesture(minimumDistance: 0, coordinateSpace: .named("plan"))
                                 .onChanged { v in
-                                    guard editable, mode == .move else { return }
+                                    guard editable, mode == .move,
+                                          let i = plan.items.firstIndex(where: { $0.id == item.id }) else { return }
                                     selected = item.id
-                                    item.x = min(max(v.location.x / w, 0.02), 0.98)
-                                    item.y = min(max(v.location.y / h, 0.02), 0.98)
+                                    plan.items[i].x = min(max(v.location.x / w, 0.02), 0.98)
+                                    plan.items[i].y = min(max(v.location.y / h, 0.02), 0.98)
                                 }
                         )
                         .allowsHitTesting(editable && mode == .move)
@@ -438,38 +440,69 @@ struct StoryboardBlockView: View {
         )
     }
 
+    private func update(_ id: UUID, _ change: (inout StoryFrame) -> Void) {
+        var arr = frames.wrappedValue
+        guard let i = arr.firstIndex(where: { $0.id == id }) else { return }
+        change(&arr[i])
+        frames.wrappedValue = arr
+    }
+
+    private func captionBinding(_ id: UUID) -> Binding<String> {
+        Binding(get: { frames.wrappedValue.first { $0.id == id }?.caption ?? "" },
+                set: { v in update(id) { $0.caption = v } })
+    }
+
+    private func moveFrame(_ id: UUID, by d: Int) {
+        var arr = frames.wrappedValue
+        guard let i = arr.firstIndex(where: { $0.id == id }), arr.indices.contains(i + d) else { return }
+        arr.swapAt(i, i + d)
+        frames.wrappedValue = arr
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 12) {
-                ForEach(frames) { $frame in
-                    let number = (frames.wrappedValue.firstIndex { $0.id == frame.id } ?? 0) + 1
+                // 用 id 找（不用 ForEach($frames)），刪掉一格時才不會閃退
+                ForEach(Array(frames.wrappedValue.enumerated()), id: \.element.id) { idx, frame in
+                    let id = frame.id
                     VStack(alignment: .leading, spacing: 6) {
                         CameraPlanCanvas(plan: .constant(frame.plan), aspect: 16.0 / 9.0)
                             .overlay(alignment: .topLeading) {
-                                Text("\(number)")
+                                Text("\(idx + 1)")
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(.white)
                                     .frame(width: 20, height: 20)
                                     .background(Theme.accent, in: Circle())
                                     .padding(6)
                             }
-                            .onTapGesture { editingID = frame.id }
-                        TextField("這格在演什麼", text: $frame.caption, axis: .vertical)
+                            .onTapGesture { editingID = id }
+                            // 長按選單只掛在草圖上，說明文字的長按留給選字、貼上
+                            .contextMenu {
+                                Button { editingID = id } label: { Label("畫這格", systemImage: "pencil.tip") }
+                                Button { moveFrame(id, by: -1) } label: { Label("往前", systemImage: "arrow.left") }
+                                Button { moveFrame(id, by: 1) } label: { Label("往後", systemImage: "arrow.right") }
+                                Button {
+                                    var arr = frames.wrappedValue
+                                    if let i = arr.firstIndex(where: { $0.id == id }) {
+                                        var c = arr[i]; c.id = UUID(); arr.insert(c, at: i + 1)
+                                        frames.wrappedValue = arr
+                                    }
+                                } label: { Label("複製這格", systemImage: "plus.square.on.square") }
+                                Button(role: .destructive) {
+                                    frames.wrappedValue.removeAll { $0.id == id }
+                                } label: { Label("刪除這格", systemImage: "trash") }
+                            }
+                        TextField("這格在演什麼", text: captionBinding(id), axis: .vertical)
                             .font(.caption)
                             .foregroundStyle(.white)
                         Menu {
-                            ForEach(ShotSize.all, id: \.self) { s in Button(s) { frame.shot = s } }
-                            Button("不標") { frame.shot = "" }
+                            ForEach(ShotSize.all, id: \.self) { s in Button(s) { update(id) { $0.shot = s } } }
+                            Button("不標") { update(id) { $0.shot = "" } }
                         } label: {
                             Text(frame.shot.isEmpty ? "鏡頭大小" : frame.shot)
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(frame.shot.isEmpty ? Theme.tertiary : Theme.accent)
                         }
-                    }
-                    .contextMenu {
-                        Button(role: .destructive) {
-                            frames.wrappedValue.removeAll { $0.id == frame.id }
-                        } label: { Label("刪除這格", systemImage: "trash") }
                     }
                 }
             }

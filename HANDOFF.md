@@ -62,6 +62,29 @@
   - 專案：里程碑可新增／點一下編輯／刪除（`MilestoneEditSheet`，依日期排序，不做拖曳）；有 PDF 的分區隱藏空白卡；拍片專案的筆記放「拍片」抽屜；底部留白。
   - 分享：`NoteExport` 輸出 PDF（含圖片、機位圖、分鏡）。PDF 檢視器填滿寬度。
   - 未做：筆記頁整體排版重新設計（要先出草稿）、最近刪除。
+- **2026-12-10 全面逐行檢查（PR #14）**：
+  - 有文字輸入的區塊不再掛長按選單（長按留給系統選字／貼上）；「轉成專案」改在把手選單。分鏡說明同理，長按選單只掛在草圖上。
+  - 刪除一律等選單／畫面收起來再刪（`TodoOps.delete(_:after:)`、筆記 0.4 秒、里程碑、清單）；`NoteCard`／`TodoRow`／`TodoCard`／`ProjectCard` 讀前先看 `isGone`；`Project.liveMilestones` 排除剛刪的。機位圖、分鏡改用 id 綁定（不用 `ForEach($array)`）。
+  - 提醒：同 id 一律重新 add（改日期後提醒時間才會跟著改）。點通知本身會打開那件待辦／筆記／專案（`NotificationHandler.openItem`）。
+  - 編輯器：標題不能換行（第二行會掉）；切到背景立刻存；剛打開按復原不會清空。
+  - 截圖收進來：單獨一行的「今天／昨天」與已過去的日期不建待辦（LINE 聊天截圖）。
+  - 日期表重貼：先完全同名、再名稱互相包含、最後同一種且兩邊只剩一個才配對；配對後名稱也更新。刪里程碑／專案會刪行事曆事件。
+  - Info.plist 補 `NSPhotoLibraryAddUsageDescription`（分享圖片選「儲存影像」原本會閃退）。
+  - 實機未驗證：分享選單裡照片文字辨識的記憶體、備份大量照片時的記憶體、行首刪除偵測和注音輸入法的互動。
+
+- **下一步（2026-12-10 使用者定案）：排版重設計，照草稿做**。草稿 https://claude.ai/artifact/X2DCJ19Y5ZgBP32EMSKCvH ，原始檔在 `design/layout-v2/`（Main＝A 筆記頁、Project＝B 專案頁），使用者說「草稿 OK」。
+  - A 筆記頁：拿掉「卡片／清單／抽屜／專案」四段切換，右上角只留一顆「卡片／清單」切換；搜尋框固定在標題下；專案變成上方一排橫滑卡片（倒數、下一步），點了進專案頁；抽屜篩選膠囊（全部／拍片 12／技巧 8…／更多）；置頂筆記排最前；PDF 卡只放第一頁縮圖＋頁數，不攤整段文字；右下角玻璃＋：新增筆記／機位圖／分鏡／匯入 PDF。抽屜管理仍從原本入口進。
+  - B 專案頁：倒數＋進度縮成一張卡（2/5、交片還有 5 天、日期）；日期表每行右邊顯示日期，點一下就能改，標題旁＋新增；筆記分區只顯示有內容的，空的劇本／分鏡變成一行虛線「待補」；底部只留一顆＋，「回報 LINE」移到右上角（和 ⋯ 並排）。
+  - 不要加新功能；改完 push PR，CI 過就合併發佈（使用者已同意）。
+- **排版做完後**：加雲端自動測試（macOS runner 的 iPhone 模擬器跑 XCUITest：新增筆記、打字、完成／返回後內容還在、刪除不閃退、長按選單、日期表；加 DateParser／ScheduleDiff／TodoInput 單元測試），測試沒過不發佈。使用者同意排在排版之後。
+
+## 雲端自動測試（2026-12-10，分支 claude/project-thread-4z45ai）
+- `build.yml` 在打包前先跑 `xcodebuild test`（macOS runner 的 iPhone 模擬器，自動挑第一支可用的 iPhone）；測試沒過就停，不打包、不發佈到 Feather。測試結果（.xcresult）固定上傳成 artifact `test-results`。
+- 單元測試 `LazyTodoTests/`：DateParser、TodoInput／RepeatRule、ScheduleParser／ScheduleDiff（固定「現在」＝2026-12-09，不隨日期變動）。
+- 介面測試 `LazyTodoUITests/`：四個分頁切換、今日丟一則筆記→筆記頁出現→重開還在、開筆記打字→按完成→再開還在、改標題、長按選單＋刪除、卡片／清單切換、＋選單開機位圖、新增待辦→完成→重開還在、有日期短句變待辦。
+- 為了讓測試找得到元件，加了幾個 `accessibilityIdentifier`（today.input／today.send／todos.input／todos.send／todo.toggle／notes.add／editor.title／block.field），沒有改任何功能。
+- 沒做／要靠實機：分享選單、OCR 記憶體、注音輸入法、通知、小工具、日期表貼上畫面的點擊（日期表邏輯有單元測試）。
+- 測試是在沒有 Mac 的情況下寫的，第一次跑可能要依 CI 失敗訊息調整找元件的方式。
 
 ## 電腦版（2026-12-10 規劃定案，尚未開工）
 - 規格：`正式版計畫.md` 最後一節「電腦版（Windows）＋手機電腦同步」；草稿 W1～W10 https://claude.ai/artifact/FDKDHNjYxJCCxtcMMi458w
@@ -77,6 +100,21 @@
 3. 等使用者實機回報後修問題。目前計畫內的功能都做完了。
 4. 筆記編輯器階段（規格已定案，含「引用其他筆記」：插入面板或打 @ 搜尋筆記（含機位圖、分鏡），三種放法＝只放連結／同步顯示（預設）／複製一份，原筆記列出「被哪些筆記引用」；見分支 claude/project-thread-qmnmji 的 `正式版計畫.md` 最後兩節）：區塊式編輯（12 種區塊、可拖曳、子頁面只開一層）、鍵盤上方玻璃膠囊工具列＋「＋」／「/」插入面板、打字捷徑、圓形勾選與進度、封面圖示、範本選擇（依抽屜推薦）、劇本模式。建議拆成兩個 PR：編輯器核心、範本＋劇本模式。使用者尚未決定階段順序。
 - 設計依據：`正式版計畫.md`、草稿 https://claude.ai/artifact/4XYUyt72GBXNgWBXLLbhje
+
+## 購物清單・器材單・記帳（PR #20 實作完成，2026-12-10）
+- 資料：`Shared/Money.swift`（`Expense`、`GearItem`、`GearKit`、`GearInfo`、`ExpenseCategory`、`ListTotals`、`SpendStats`、`MoneySettings` 每月預算存 App Group `lazytodo.monthlyBudget`）、`Shared/MoneyParser.swift`、`Shared/SplitCalculator.swift`；`Block` 加 `price/qty/expenseID/categoryKey/gear`、新區塊 `.gear`；`Project` 加 `budget/members`；備份含支出／器材庫／套組（舊備份照讀）。
+- 連動：`LazyTodo/MoneyOps.swift`（清單勾掉建支出、刪支出時拿掉清單連結）、`LazyTodo/GearOps.swift`（租金→器材租借支出、押金→押金支出、歸還日→待辦、歸還→待辦完成＋押金已退、要買→「要買的器材」清單）。都在 `NoteEditorView` 的 `onChange(of: blocks)` 觸發。
+- 畫面：`Views/Money/`（花費頁 `SpendView`、記一筆 `ExpenseEditSheet`、清單合計卡與價錢 `ShoppingBits`、器材單／器材庫／套組 `GearViews`、專案預算＋分帳 `ProjectBudgetView`）。今日頁：輸入框偵測支出膠囊、本月花費小卡。設定頁：花費與預算、器材庫。
+- 購物清單模式＝「要買」抽屜或任何勾選行有價錢；已買的預設收起（合計卡「顯示已買」）。
+- 測試：`MoneyParserTests`、`SplitCalculatorTests`、`GearInfoTests`；介面測試：今日記「午餐 120」、清單「450 x2」勾掉→花費頁、器材庫新增。
+- 沒在實機驗證：商品網址抓價錢（蝦皮可能擋爬蟲）、收據 OCR 準確度、器材歸還待辦提醒。
+- 之後可做：分類自訂、外幣、器材單依分組分區顯示、專案成員在「編輯專案」也能改。
+
+## （規劃紀錄）購物清單・器材單・記帳（2026-12-10 使用者定案「四個全做」）
+- 規格在 `正式版計畫.md` 最後一節「購物清單・器材單・記帳」，草稿 https://claude.ai/artifact/33J5ErBw5LpYQb7hEVVYxp （M1–M4）。
+- 重點：錢只記在 `Expense` 一個地方，清單／器材單／專案都連到它（使用者特別要求互通）。
+- 依序 4 個 PR：①資料層＋MoneyParser＋分帳演算法（單元測試）②M1＋M3 ③M2 器材單＋器材庫＋借租連動 ④M4 專案預算＋分帳＋LINE 結算。CI（含自動測試）過就合併發佈（使用者先前已同意）。
+- 建議模型：Opus（新資料模型＋多處連動）。
 
 ## 建議模型
 - 一般功能開發 Sonnet；CI 卡關或架構問題用 Opus。

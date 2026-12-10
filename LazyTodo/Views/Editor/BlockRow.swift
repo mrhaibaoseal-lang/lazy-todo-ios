@@ -12,6 +12,9 @@ struct BlockRow: View {
     var onChangeType: (BlockType) -> Void
     var onRecognize: () -> Void = {}
     @State private var showIconPicker = false
+    @State private var editPrice = false
+    @State private var editGear = false
+    @Environment(\.shoppingList) private var shopping
     @Environment(\.modelContext) private var context
     // 不在每一行各掛一個 @Query（每打一字就全部重查，會卡）；要用時才查
     private func project(_ id: UUID) -> Project? {
@@ -20,28 +23,32 @@ struct BlockRow: View {
     @State private var openProject: Project?
     @Environment(\.openURL) private var openLink
 
+    /// 有文字輸入框的區塊不掛長按選單：長按要留給系統的選字、貼上（格式、移動、刪除改由右邊的把手選單做）。
+    /// 只有圖片、機位圖、分隔線、引用這種「沒有打字的地方」的區塊才掛長按選單。
+    private static let menuTypes: Set<BlockType> = [.image, .icon, .cameraPlan, .divider, .noteRef]
+
+    @ViewBuilder
     var body: some View {
-        content
+        let base = content
             .frame(maxWidth: .infinity, alignment: .leading)
             .sheet(isPresented: $showIconPicker) { IconPickerSheet { block.icon = $0 } }
+            .sheet(isPresented: $editPrice) { PriceEditSheet(block: $block) }
+            .sheet(isPresented: $editGear) { GearEditSheet(block: $block) }
             .sheet(item: $openProject) { p in NavigationStack { ProjectDetailView(project: p) }.preferredColorScheme(.dark) }
-            .contextMenu {
-                Menu("轉成…") {
-                    Button("大標題") { onChangeType(.h1) }
-                    Button("小標題") { onChangeType(.h2) }
-                    Button("文字") { onChangeType(.text) }
-                    Button("項目清單") { onChangeType(.bullet) }
-                    Button("勾選清單") { onChangeType(.todo) }
-                    Button("提示框") { onChangeType(.callout) }
-                }
-                if [.todo, .bullet, .text].contains(block.type), !block.text.isEmpty {
-                    if let pid = block.projectID {
-                        Button { openProject = project(pid) } label: { Label("打開專案", systemImage: "folder") }
-                    } else {
-                        Button {
-                            openProject = ProjectOps.convert(block: &block, context: context)
-                        } label: { Label("轉成專案", systemImage: "folder.badge.plus") }
-                    }
+        if Self.menuTypes.contains(block.type) {
+            base.contextMenu { menuItems }
+        } else {
+            base
+        }
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+                if block.type == .icon {
+                    Button { showIconPicker = true } label: { Label("更換圖示", systemImage: "face.smiling") }
+                    Button { block.iconSize = 0 } label: { Label("小", systemImage: "textformat.size.smaller") }
+                    Button { block.iconSize = 1 } label: { Label("中", systemImage: "textformat.size") }
+                    Button { block.iconSize = 2 } label: { Label("大", systemImage: "textformat.size.larger") }
                 }
                 if block.type == .image {
                     Button(action: onRecognize) { Label("辨識圖片裡的文字", systemImage: "text.viewfinder") }
@@ -49,7 +56,6 @@ struct BlockRow: View {
                 Button { onMove(-1) } label: { Label("上移", systemImage: "arrow.up") }
                 Button { onMove(1) } label: { Label("下移", systemImage: "arrow.down") }
                 Button(role: .destructive, action: onDelete) { Label("刪除區塊", systemImage: "trash") }
-            }
     }
 
     private func field(_ prompt: String, font: Font = .body, color: Color = .white) -> some View {
@@ -65,6 +71,7 @@ struct BlockRow: View {
                     .font(f)
                     .foregroundStyle(tint)
                     .focused(focus, equals: block.id)
+                    .accessibilityIdentifier("block.field")
             }
             .padding(.horizontal, (block.highlight ?? false) ? 4 : 0)
             .background((block.highlight ?? false) ? Color.yellow.opacity(0.28) : Color.clear,
@@ -98,14 +105,26 @@ struct BlockRow: View {
                         .foregroundStyle(block.checked ? Theme.accent : Theme.secondary)
                 }
                 .buttonStyle(.plain)
-                field("待辦", color: block.checked ? Theme.tertiary : .white)
+                .accessibilityIdentifier("block.check")
+                field(shopping ? "要買什麼（可打價錢：SD卡 450 x2）" : "待辦", color: block.checked ? Theme.tertiary : .white)
                     .strikethrough(block.checked)
+                if shopping || block.price != nil {
+                    PriceTag(block: block) { editPrice = true }
+                        .padding(.top, 2)
+                }
                 if let pid = block.projectID {
                     Button { openProject = project(pid) } label: {
                         Image(systemName: "folder.fill").foregroundStyle(Color.purple)
                     }
                     .buttonStyle(.plain)
                 }
+            }
+        case .gear:
+            HStack(alignment: .center, spacing: 8) {
+                GearStatusButton(block: $block)
+                IconView(ref: GearGroup.icon((block.gear ?? GearInfo()).resolvedGroup(block.text)), size: 18)
+                field("器材名稱", color: (block.gear?.status ?? "need") == "need" ? .white : Theme.secondary)
+                GearTagMenu(block: $block) { editGear = true }
             }
         case .bullet:
             HStack(alignment: .top, spacing: 10) {
@@ -166,6 +185,15 @@ struct BlockRow: View {
             } else {
                 Label("圖片檔不見了", systemImage: "photo").foregroundStyle(Theme.secondary)
             }
+        case .icon:
+            let side: CGFloat = [56, 96, 168][min(max(block.iconSize ?? 1, 0), 2)]
+            Button { showIconPicker = true } label: {
+                IconView(ref: block.icon, size: side)
+                    .padding(14)
+                    .glass(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("block.icon")
         case .cameraPlan:
             CameraPlanBlockView(block: $block)
         case .storyboard:
@@ -359,6 +387,8 @@ struct ReadOnlyBlocks: View {
             Divider()
         case .image:
             if let n = b.photo { PhotoView(name: n).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)) }
+        case .icon:
+            IconView(ref: b.icon, size: 32)
         case .cameraPlan:
             if let plan = b.plan {
                 CameraPlanCanvas(plan: .constant(plan))
