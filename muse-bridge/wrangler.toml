@@ -1,0 +1,11 @@
+# LazyTodo × Muse 橋接 Worker
+# 用 Cloudflare Workers Builds 連 GitHub repo 自動部署（Root directory 設成 muse-bridge）。
+# 這裡沒有任何 token：token 由 Worker 的 /setup 頁產生，D1 只存雜湊。
+name = "lazytodo-muse"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lazytodo"
+database_id = "98ad0b22-5621-4a15-bfdc-5be97a886141"
