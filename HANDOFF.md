@@ -121,4 +121,4 @@
   - A 線（Muse）交給 Muse 橋接工作串（PR #22 那條），這裡不重做。
   - B（iOS 26 Foundation Models 本機模型，不可用時退回規則）＋C（交給 Gemini 等再貼回，和課堂筆記 L3／L4 共用 `MarkdownImporter`／提示詞庫）分 4 個 PR，見規格最後「建議拆 PR」。
   - 不要動設定頁的「連接」區段（Muse，`settings.muse`）與同步程式（RootView 回前景）；AI 開關放設定頁獨立「AI」區段。今日頁最上面留給 Muse 收件卡（A1，橋接 PR③），B6 回顧卡放在它下面。
-  - 待使用者回答 iPhone 型號（B 需 iPhone 15 Pro 以上）。
+  - 使用者 iPhone 16 Plus，支援本機模型（要開 Apple Intelligence）。
