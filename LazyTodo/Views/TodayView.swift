@@ -28,6 +28,14 @@ struct TodayView: View {
     @State private var spendDismissedFor = ""
     @State private var editSpend: ExpenseDraft?
     @State private var showSpend = false
+    @State private var splitCard: SplitCard?
+    @State private var receiptCard: ReceiptCard?
+    @State private var receiptPicker = false
+    @State private var receiptItem: PhotosPickerItem?
+    @State private var notePicker = false
+    @State private var foregroundBusy = false
+    @State private var aiPaste: HandoffRecord?
+    @State private var pasteBack: PasteBackItem?
     @EnvironmentObject private var router: AppRouter
     @ObservedObject private var muse = MuseSync.shared
 
@@ -38,6 +46,12 @@ struct TodayView: View {
     }
 
     private static let clipKey = "lazytodo.lastClipCount"
+
+    struct SplitCard: Identifiable {
+        let id = UUID()
+        var original: String
+        var drafts: [SplitDraft]
+    }
 
     struct Toast: Identifiable {
         let id = UUID()
@@ -67,8 +81,9 @@ struct TodayView: View {
                     }
                     if let g = spendGuess { spendChip(g) }
                     inputBar
-                    if clipboardPending { clipboardBanner }
+                    if let r = aiPaste { aiPasteBanner(r) } else if clipboardPending { clipboardBanner }
                     if let toast { toastView(toast) }
+                    WeeklyReviewCard()
                     weekStrip
                     todoSection
                     projectDaySection
@@ -91,6 +106,37 @@ struct TodayView: View {
         .sheet(isPresented: $showSearch) { SearchAllView() }
         .sheet(item: $detailTodo) { TodoDetailSheet(todo: $0) }
         .sheet(isPresented: $showSpend) { SpendView() }
+        .sheet(item: $splitCard) { card in
+            SmartSplitSheet(original: card.original, drafts: card.drafts) { result in
+                if let result { showPlainToast(result) } else { saveText(card.original) }
+            }
+        }
+        .sheet(item: $receiptCard) { c in
+            ReceiptSheet(photo: c.photo, guess: c.guess, matches: c.matches, projectID: c.projectID) { e, ids in
+                ReceiptReader.tick(ids, expense: e.id, in: notes, ctx: context)
+                showMoneyToast(e)
+            }
+        }
+        .photosPicker(isPresented: $notePicker, selection: $photoItems, maxSelectionCount: 4, matching: .images)
+        .photosPicker(isPresented: $receiptPicker, selection: $receiptItem, matching: .images)
+        .onChange(of: receiptItem) { _, item in
+            guard let item else { return }
+            receiptItem = nil
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self) else { return }
+                toast = Toast(text: "讀收據中…", note: nil)
+                let r = await ReceiptReader.read(data)
+                toast = nil
+                openReceipt(r.guess, photo: r.photo)
+            }
+        }
+        .sheet(item: $pasteBack) { item in
+            PasteBackSheet(record: item.record, text: item.text,
+                           existingGear: PasteBackTarget.existingGear(noteID: item.record.noteID, in: context)) { blocks in
+                PasteBackTarget.append(blocks, record: item.record, in: context)
+                showPlainToast("放進《\(item.record.title)》了")
+            }
+        }
         .sheet(item: $editSpend) { d in
             ExpenseEditSheet(initial: d) { e in
                 input = ""
@@ -108,8 +154,12 @@ struct TodayView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { inputFocused = true }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { checkClipboard() }
+            if phase == .active {
+                checkClipboard()
+                Task { await afterForeground() }
+            }
         }
+        .task { await afterForeground() }
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             Task { await importPhotos(items) }
@@ -163,11 +213,21 @@ struct TodayView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            PhotosPicker(selection: $photoItems, maxSelectionCount: 4, matching: .images) {
+            Menu {
+                Button { notePicker = true } label: { Label("截圖、照片存成筆記", systemImage: "photo") }
+                Button { receiptPicker = true } label: { Label("收據／付款截圖記一筆", systemImage: "doc.text.viewfinder") }
+            } label: {
                 Image(systemName: "photo")
                     .font(.system(size: 22))
                     .foregroundStyle(Theme.secondary)
                     .frame(width: 32, height: 34)
+            }
+            .accessibilityIdentifier("today.photoMenu")
+            if AIFeature.voice.isOn {
+                MicButton(liveText: $input) { t in
+                    input = t
+                    inputFocused = true
+                }
             }
             TextField("丟進來：想法、網址、「週五交報告」", text: $input, axis: .vertical)
                 .lineLimit(1...5)
@@ -198,7 +258,59 @@ struct TodayView: View {
             showMoneyToast(e)
             return
         }
+        // B1：一句話可能有好幾件事 → 問本機 AI 拆開，給確認卡；簡單句照舊直接存
+        if SmartSplit.needsModel(text), let engine = LocalAI.engine(for: .smartInput) {
+            toast = Toast(text: "AI 看看這句有幾件事…", note: nil)
+            Task {
+                let items = (try? await engine.splitInput(text)) ?? []
+                let drafts = SmartSplit.resolve(items)
+                toast = nil
+                if drafts.count >= 2 {
+                    splitCard = SplitCard(original: text, drafts: drafts)
+                } else {
+                    saveText(text)
+                }
+            }
+            return
+        }
         saveText(text)
+    }
+
+    /// 回前景：分享選單丟進來的收據 → 確認頁；剛收進來沒分類的筆記 → 問 AI 補猜。
+    private func afterForeground() async {
+        guard !foregroundBusy else { return }
+        foregroundBusy = true
+        defer { foregroundBusy = false }
+        if receiptCard == nil, let name = PendingReceipts.popFirst() {
+            toast = Toast(text: "讀收據中…", note: nil)
+            if let g = await ReceiptReader.read(photo: name) {
+                toast = nil
+                openReceipt(g, photo: name)
+                return
+            }
+            toast = nil
+        }
+        if let hit = await DrawerAI.sweep(in: context) {
+            let t = Toast(text: "幫你把「\(hit.0.headline.prefix(12))」放到「\(hit.1.name)」", note: hit.0)
+            toast = t
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if toast?.id == t.id { toast = nil }
+        }
+    }
+
+    private func openReceipt(_ g: ReceiptGuess, photo: String?) {
+        let buy = notes.filter { $0.drawer?.name == "要買" }
+        receiptCard = ReceiptCard(photo: photo, guess: g, matches: ReceiptReader.matches(items: g.items, in: buy), projectID: nil)
+    }
+
+    private func showPlainToast(_ text: String) {
+        WidgetSync.refresh(context)
+        let t = Toast(text: text, note: nil)
+        toast = t
+        Task {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if toast?.id == t.id { toast = nil }
+        }
     }
 
     private func showMoneyToast(_ e: Expense) {
@@ -284,8 +396,22 @@ struct TodayView: View {
         WidgetSync.refresh(context)
         showToast(for: outcome)
         if let note = outcome.note, note.kindRaw == "url" {
-            Task { await Capture.enrich(note, in: context) }
+            Task {
+                await Capture.enrich(note, in: context)
+                await refineDrawer(note)
+            }
+        } else if let note = outcome.note {
+            Task { await refineDrawer(note) }
         }
+    }
+
+    /// B3：關鍵字沒把握 → 問 AI；換了抽屜就提示（可以按「改抽屜」）。
+    private func refineDrawer(_ note: Note) async {
+        guard let d = await DrawerAI.refine(note, in: context) else { return }
+        let t = Toast(text: "幫你放到「\(d.name)」", note: note)
+        toast = t
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        if toast?.id == t.id { toast = nil }
     }
 
     private func showToast(for outcome: CaptureOutcome) {
@@ -321,6 +447,8 @@ struct TodayView: View {
     // MARK: - 剪貼簿：開 App 時問要不要存剛剛複製的
 
     private func checkClipboard() {
+        // C2：剛「交給 AI」→ 複製回來的多半是 AI 回覆
+        aiPaste = Handoff.pending()
         let pb = UIPasteboard.general
         let last = UserDefaults.standard.integer(forKey: Self.clipKey)
         if pb.changeCount != last && (pb.hasStrings || pb.hasURLs) { clipboardPending = true }
@@ -333,6 +461,33 @@ struct TodayView: View {
         guard save else { return }
         let text = pb.string ?? pb.url?.absoluteString ?? ""
         if !text.isEmpty { saveText(text) }
+    }
+
+    private func aiPasteBanner(_ r: HandoffRecord) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles").foregroundStyle(.orange)
+            Text("AI 的回覆回來了？放進《\(r.title)》").font(.footnote).foregroundStyle(.white).lineLimit(2)
+            Spacer(minLength: 0)
+            Button("略過") {
+                Handoff.markHandled()
+                UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: Self.clipKey)
+                aiPaste = nil
+                clipboardPending = false
+            }
+            .font(.footnote).foregroundStyle(Theme.secondary)
+            Button("看看") {
+                aiPaste = nil
+                clipboardPending = false
+                UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: Self.clipKey)
+                guard let rec = Handoff.pending() else { return }
+                let text = UIPasteboard.general.string ?? ""
+                if !text.isEmpty { pasteBack = PasteBackItem(record: rec, text: text) }
+            }
+            .font(.footnote.weight(.bold)).foregroundStyle(.orange)
+            .accessibilityIdentifier("today.aiPaste")
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var clipboardBanner: some View {

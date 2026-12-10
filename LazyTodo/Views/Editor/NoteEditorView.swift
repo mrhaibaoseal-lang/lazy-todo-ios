@@ -35,7 +35,10 @@ struct NoteEditorView: View {
     @State private var addLine = ""
     @State private var scanItem: PhotosPickerItem?
     @State private var showScan = false
-    @State private var receiptDraft: ExpenseDraft?
+    @State private var receiptCard: ReceiptCard?
+    @State private var showTidy = false
+    @State private var handoff: HandoffPayload?
+    @State private var pasteBack: PasteBackItem?
     @FocusState private var addLineFocused: Bool
     // 器材單
     @State private var gearFilter: String?
@@ -109,7 +112,28 @@ struct NoteEditorView: View {
             guard let item else { return }
             Task { await scanReceipt(item) }
         }
-        .sheet(item: $receiptDraft) { ExpenseEditSheet(initial: $0) }
+        .sheet(isPresented: $showTidy) {
+            NoteTidySheet(text: ([title] + [blocks.filter { $0.type != .aiSummary }.plainText]).joined(separator: "\n") + (note.kindRaw == "pdf" ? "\n" + note.text : "")) { b in
+                blocks.insert(b, at: 0)
+            } onTitle: { t in
+                title = t
+            }
+        }
+        .sheet(item: $receiptCard) { c in
+            ReceiptSheet(photo: c.photo, guess: c.guess, matches: c.matches, projectID: c.projectID) { e, ids in
+                // 清單上和收據品項相同的行打勾（錢已經記在收據那一筆，不重記）
+                guard !ids.isEmpty else { return }
+                func walk(_ arr: inout [Block]) {
+                    for i in arr.indices {
+                        if ids.contains(arr[i].id) { arr[i].checked = true; arr[i].expenseID = e.id }
+                        walk(&arr[i].children)
+                    }
+                }
+                var bs = blocks
+                walk(&bs)
+                blocks = bs
+            }
+        }
         .onChange(of: title) { _, t in
             // 標題只能一行：按換行會讓第二行在下次打開時不見
             if t.contains("\n") { title = t.replacingOccurrences(of: "\n", with: " "); return }
@@ -123,8 +147,23 @@ struct NoteEditorView: View {
             persist()
             try? context.save()
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { checkPasteBack() }
+        }
         .onDisappear { finish() }
         .sheet(item: $shareURL) { ActivityView(items: [$0]) }
+        .sheet(item: $handoff) { HandoffSheet(payload: $0) }
+        .task {
+            // 回來後才打開這則筆記：一樣問要不要貼回
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            checkPasteBack()
+        }
+        .sheet(item: $pasteBack) { item in
+            PasteBackSheet(record: item.record, text: item.text,
+                           existingGear: Set(blocks.filter { $0.type == .gear }.map { $0.text.lowercased() })) { new in
+                blocks.append(contentsOf: new)
+            }
+        }
         .alert("存成範本", isPresented: $savingTemplate) {
             TextField("範本名稱", text: $templateName)
             Button("取消", role: .cancel) {}
@@ -291,6 +330,23 @@ struct NoteEditorView: View {
             if hasGear {
                 GearSummaryCard(lines: blocks.gearLines, filter: $gearFilter,
                                 onLibrary: { showGearLibrary = true }, onKit: { showGearPick = true })
+                // C4：問 AI 要帶什麼（帶入專案類型、拍攝日；地點、人數在半張裡填）
+                Button {
+                    persist()
+                    var p = Handoff.payload(note: note, title: title, blocks: blocks)
+                    p.scope = .project
+                    p.gearMode = true
+                    p.preselect = "gear"
+                    p.content = "已經有的器材：" + blocks.gearLines.map(\.text).filter { !$0.isEmpty }.joined(separator: "、")
+                    p.files = []
+                    handoff = p
+                } label: {
+                    Label("問 AI 要帶什麼", systemImage: "sparkles")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("editor.askGear")
             }
             if isShopping {
                 ListTotalsCard(totals: listTotals, budget: note.project?.budget, budgetSpent: projectSpent,
@@ -330,6 +386,11 @@ struct NoteEditorView: View {
         }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 10) {
+                if AIFeature.noteTidy.isOn {
+                    glassButton("sparkles") { showTidy = true }
+                        .accessibilityLabel("AI 整理")
+                        .accessibilityIdentifier("editor.aiTidy")
+                }
                 Menu {
                     Menu {
                         ForEach(DrawerColor.allCases, id: \.rawValue) { c in
@@ -361,6 +422,10 @@ struct NoteEditorView: View {
                         persist()
                         shareURL = NoteExport.pdf(note)
                     } label: { Label("分享（PDF，含圖片）", systemImage: "square.and.arrow.up") }
+                    Button {
+                        persist()
+                        handoff = Handoff.payload(note: note, title: title, blocks: blocks)
+                    } label: { Label("交給 AI（Gemini／Muse…）", systemImage: "paperplane") }
                     Button {
                         templateName = title
                         savingTemplate = true
@@ -577,21 +642,24 @@ struct NoteEditorView: View {
         }
     }
 
-    /// 拍收據：文字辨識抓「合計／總計」金額，帶進記一筆。
+    /// C2：交給 AI 之後回來，剪貼簿有新東西 → 問要不要放回這則。
+    private func checkPasteBack() {
+        guard pasteBack == nil, let r = Handoff.pending(noteID: note.id) else { return }
+        let text = UIPasteboard.general.string ?? ""
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        pasteBack = PasteBackItem(record: r, text: text)
+    }
+
+    /// 拍收據：文字辨識（＋本機 AI）抓店家、合計、日期、品項，和這張清單比對要不要順便打勾。
     private func scanReceipt(_ item: PhotosPickerItem) async {
         defer { scanItem = nil }
         guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-        let name = PhotoStore.save(data: data)
-        var text = ""
-        if let img = UIImage(data: data) { text = await OCR.recognize(img) }
-        var d = ExpenseDraft()
-        d.amount = MoneyParser.receiptTotal(text) ?? 0
-        d.title = title.isEmpty ? "收據" : title
-        d.category = MoneyOps.defaultCategory(note)
-        d.projectID = note.project?.id
-        d.receiptPhoto = name
-        d.kind = "receipt"
-        receiptDraft = d
+        var r = await ReceiptReader.read(data)
+        if r.guess.store.isEmpty { r.guess.store = title.isEmpty ? "收據" : title }
+        if r.guess.category == .other { r.guess.category = MoneyOps.defaultCategory(note) }
+        receiptCard = ReceiptCard(photo: r.photo, guess: r.guess,
+                                  matches: ReceiptReader.matches(items: r.guess.items, blocks: blocks, noteID: note.id),
+                                  projectID: note.project?.id)
     }
 
     // MARK: - 器材單（M2）

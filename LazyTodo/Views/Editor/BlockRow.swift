@@ -119,6 +119,8 @@ struct BlockRow: View {
                     .buttonStyle(.plain)
                 }
             }
+        case .aiSummary:
+            AISummaryBlockView(block: $block)
         case .gear:
             HStack(alignment: .center, spacing: 8) {
                 GearStatusButton(block: $block)

@@ -14,6 +14,9 @@ struct ProjectDetailView: View {
 
     @State private var showPaste = false
     @State private var showEdit = false
+    @State private var handoff: HandoffPayload?
+    @State private var pasteBack: PasteBackItem?
+    @Environment(\.scenePhase) private var aiScenePhase
     @State private var editingNote: Note?
     @State private var viewingNote: Note?
     @State private var confirmDelete = false
@@ -62,6 +65,9 @@ struct ProjectDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button { showEdit = true } label: { Label("編輯專案", systemImage: "pencil") }
+                    Button { handoff = Handoff.payload(project: project) } label: {
+                        Label("交給 AI（Gemini／Muse…）", systemImage: "paperplane")
+                    }
                     Button {
                         project.syncCalendar.toggle()
                         try? context.save()
@@ -103,6 +109,18 @@ struct ProjectDetailView: View {
         } message: { Text(importError ?? "") }
         .sheet(isPresented: $showPaste) { SchedulePasteSheet(project: project) }
         .sheet(isPresented: $showEdit) { NewProjectSheet(project: project) }
+        .sheet(item: $handoff) { HandoffSheet(payload: $0) }
+        .sheet(item: $pasteBack) { item in
+            PasteBackSheet(record: item.record, text: item.text,
+                           existingGear: PasteBackTarget.existingGear(noteID: item.record.noteID, in: context)) { blocks in
+                PasteBackTarget.append(blocks, record: item.record, in: context)
+            }
+        }
+        .onChange(of: aiScenePhase) { _, phase in
+            guard phase == .active, pasteBack == nil, let r = Handoff.pending(projectID: project.id), r.noteID == nil else { return }
+            let text = UIPasteboard.general.string ?? ""
+            if !text.isEmpty { pasteBack = PasteBackItem(record: r, text: text) }
+        }
         .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
         .sheet(item: $viewingNote) { NoteDetailSheet(note: $0) }
         .sheet(item: $editingMilestone) { MilestoneEditSheet(project: project, milestone: $0) }

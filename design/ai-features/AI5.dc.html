@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>C1 交給 AI 再貼回</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.ap{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:#d1d1d6;background:none;border:0;min-width:64px}
+.ap div{width:52px;height:52px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700}
+.r{margin:0;font-size:15px;padding:10px 0;border-top:1px solid #2c2c2e}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#000;color:#f5f5f7;font-family:-apple-system,system-ui,'PingFang TC',sans-serif;padding:56px 20px 24px;display:flex;flex-direction:column;gap:14px;overflow:hidden">
+<p style="margin:0;font-size:13px;font-weight:600;color:#5ad17a">① 送出去</p>
+<div style="background:#1c1c1e;border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px">
+<p style="margin:0;font-size:18px;font-weight:700">交給 AI：《MV》劇本 v2</p>
+<div style="background:#0f2416;border-radius:12px;padding:10px 12px">
+<p style="margin:0;font-size:12px;color:#8fe0a6">已複製提示詞（從提示詞庫）</p>
+<p style="margin:4px 0 0;font-size:14px;line-height:1.45">把這份劇本拆成鏡頭表：場次、鏡頭大小、運鏡、道具，最後列出拍攝日要帶的器材。</p>
+</div>
+<div style="display:flex;justify-content:space-between">
+<button class="ap"><div style="background:#1a3a8a;color:#cfe3ff">G</div>Gemini</button>
+<button class="ap"><div style="background:#173a63;color:#cfe3ff">M</div>Muse</button>
+<button class="ap"><div style="background:#2c2c2e;color:#f5f5f7">C</div>ChatGPT</button>
+<button class="ap"><div style="background:#2c2c2e;color:#f5f5f7">…</div>其他</button>
+</div>
+</div>
+<p style="margin:6px 0 0;font-size:13px;font-weight:600;color:#5ad17a">② 貼回來（開 App 自動問）</p>
+<div style="background:#1c1c1e;border-radius:18px;padding:16px;display:flex;flex-direction:column">
+<p style="margin:0 0 4px;font-size:18px;font-weight:700">剛複製的 AI 回覆，要放進《MV》嗎？</p>
+<p style="margin:0 0 8px;font-size:13px;color:#a1a1a6">App 看出來的東西：</p>
+<p class="r">鏡頭表 12 顆　→ 存成分鏡筆記（勾選）</p>
+<p class="r">器材 9 樣　→ 加進器材單（已有的跳過）</p>
+<p class="r">「12/26 前場勘」　→ 變待辦</p>
+<p class="r" style="color:#a1a1a6">其餘文字　→ 放在筆記最下面</p>
+<button style="margin-top:12px;min-height:50px;border:0;border-radius:14px;background:#30d158;color:#000;font-size:17px;font-weight:600">放進去</button>
+</div>
+<p style="margin:0;font-size:13px;line-height:1.5;color:#a1a1a6">課堂筆記的「分享錄音＋照片給 Gemini」就是這個流程，只是素材換成錄音檔。</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

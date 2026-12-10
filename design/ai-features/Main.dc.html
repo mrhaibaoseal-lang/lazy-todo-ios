@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>AI 功能總覽</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#000}
+a{color:#64a8ff}a:hover{color:#9cc6ff}
+.card{background:#1c1c1e;border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:6px}
+.code{font:600 13px/1 -apple-system,system-ui,sans-serif;letter-spacing:.5px}
+.t{font:600 17px/1.35 -apple-system,system-ui,sans-serif;color:#f5f5f7;margin:0}
+.ex{font:14px/1.5 -apple-system,system-ui,sans-serif;color:#a1a1a6;margin:0}
+.tag{align-self:flex-start;font:600 12px/1 -apple-system,system-ui,sans-serif;padding:5px 9px;border-radius:99px;margin-top:4px}
+</style>
+</helmet>
+<div style="box-sizing:border-box;max-width:1440px;margin:0 auto;padding:56px 48px 72px;display:flex;flex-direction:column;gap:32px;font-family:-apple-system,system-ui,'PingFang TC',sans-serif;color:#f5f5f7">
+<div style="display:flex;flex-direction:column;gap:12px;max-width:900px">
+<h1 style="margin:0;font-size:44px;line-height:1.15;font-weight:700">懶人待辦 × AI：三條路</h1>
+<p style="margin:0;font-size:17px;line-height:1.6;color:#a1a1a6">原則：會花錢、要金鑰的大 AI 留在外面（Muse、Gemini），App 只負責「收進來、整理好、準時提醒」。App 裡面只放 iPhone 本機就能跑、免費、離線的小聰明。每張卡有編號，選你想要的跟我說就好。</p>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+
+<div style="flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;flex-direction:column;gap:4px;padding:0 4px">
+<h2 style="margin:0;font-size:24px;color:#64a8ff">A　Muse 橋接</h2>
+<p class="ex">在 App 外面開口說，Muse 直接改 App 裡的資料。適合「懶得打開 App」的時候。</p>
+</div>
+<div class="card"><span class="code" style="color:#64a8ff">A1</span><p class="t">隨口叫 Muse 記</p><p class="ex">「明天三點交分鏡」「午餐 120」「把收音麥加進器材單」→ 直接進 App，打開會看到「Muse 剛幫你加了 3 件」可一鍵復原。</p><span class="tag" style="background:#173a63;color:#cfe3ff">已在做（橋接 PR）</span></div>
+<div class="card"><span class="code" style="color:#64a8ff">A2</span><p class="t">問 Muse 我的狀況</p><p class="ex">「這週有什麼要交？」「這個月吃飯花多少、預算還剩多少？」「導演課期中是哪天？」Muse 讀 App 的資料回答。</p><span class="tag" style="background:#173a63;color:#cfe3ff">推薦</span></div>
+<div class="card"><span class="code" style="color:#64a8ff">A3</span><p class="t">從信件、行事曆搬進來</p><p class="ex">老師寄信說期中延一週、劇組信改拍攝日 → 叫 Muse 讀信，幫你改 App 裡的待辦和專案日期。</p><span class="tag" style="background:#2c2c2e;color:#d1d1d6">要你的 Muse 有連信箱</span></div>
+<div class="card"><span class="code" style="color:#64a8ff">A4</span><p class="t">一句話開專案</p><p class="ex">「開一個 MV 拍片專案，1/20 交片，12/28 拍攝」→ Muse 套拍片範本、排好里程碑、先放一份器材單。</p><span class="tag" style="background:#173a63;color:#cfe3ff">推薦</span></div>
+<div class="card"><span class="code" style="color:#64a8ff">A5</span><p class="t">劇本變鏡頭表</p><p class="ex">把劇本丟給 Muse，它把每場的鏡頭清單、要準備的道具寫成專案裡的勾選筆記。</p></div>
+<div class="card"><span class="code" style="color:#64a8ff">A6</span><p class="t">每晚／每週摘要</p><p class="ex">請 Muse 每週日晚上看一次 App，跟你說下週三個期限、超支的類別、拖太久的草稿。</p><span class="tag" style="background:#2c2c2e;color:#d1d1d6">Muse 能不能定時要實測</span></div>
+</div>
+
+<div style="flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;flex-direction:column;gap:4px;padding:0 4px">
+<h2 style="margin:0;font-size:24px;color:#ffb340">B　App 內建（iPhone 本機）</h2>
+<p class="ex">用 iOS 26 內建的 Apple 模型，免費、不用網路、資料不出手機。需要 iPhone 15 Pro 以上並開 Apple Intelligence（已支援繁中）。</p>
+</div>
+<div class="card"><span class="code" style="color:#ffb340">B1</span><p class="t">聰明輸入 AI 版</p><p class="ex">「明天跟小美看電影 晚餐 450 記得帶傘」→ 一句話拆成待辦、花費、提醒三件，給你確認卡再存。</p><span class="tag" style="background:#4a3210;color:#ffe2b3">推薦</span></div>
+<div class="card"><span class="code" style="color:#ffb340">B2</span><p class="t">筆記 AI 整理</p><p class="ex">長筆記按一下：三行摘要、抓出待辦、自動取標題、整理成條列。原文不動，結果放在上面。</p><span class="tag" style="background:#4a3210;color:#ffe2b3">推薦</span></div>
+<div class="card"><span class="code" style="color:#ffb340">B3</span><p class="t">分類猜得更準</p><p class="ex">分享進來的 IG、Threads、截圖，用模型判斷是想去想吃、技巧還是靈感，不再只靠關鍵字。</p></div>
+<div class="card"><span class="code" style="color:#ffb340">B4</span><p class="t">收據、截圖記一筆</p><p class="ex">拍發票或轉帳截圖 → 讀出店名、金額、類別，直接變一筆花費。</p><span class="tag" style="background:#4a3210;color:#ffe2b3">推薦</span></div>
+<div class="card"><span class="code" style="color:#ffb340">B5</span><p class="t">語音記一筆</p><p class="ex">按住說話，用 iOS 26 新的本機語音轉文字（比舊聽寫準），轉完走 B1 拆待辦，不用再煩 Typeless 額度。</p></div>
+<div class="card"><span class="code" style="color:#ffb340">B6</span><p class="t">每週回顧卡</p><p class="ex">週日今日頁出現一張卡：這週完成 12 件、花了 3,200、下週 3 個期限、2 則草稿放太久。</p></div>
+<div class="card"><span class="code" style="color:#ffb340">B7</span><p class="t">用意思搜尋</p><p class="ex">搜「上次那個調光技巧」也找得到標題寫「達芬奇 LUT 教學」的筆記，不用記得原本用字。</p></div>
+</div>
+
+<div style="flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;flex-direction:column;gap:4px;padding:0 4px">
+<h2 style="margin:0;font-size:24px;color:#5ad17a">C　交給大 AI 再貼回</h2>
+<p class="ex">Gemini、ChatGPT 這些比較聰明的，App 不接、不花錢，只幫你送素材過去、把回覆收回來。</p>
+</div>
+<div class="card"><span class="code" style="color:#5ad17a">C1</span><p class="t">「交給 AI」按鈕</p><p class="ex">任何筆記、專案、課堂筆記：一鍵分享原檔＋自動複製提示詞（課堂筆記已經這樣決定）。</p><span class="tag" style="background:#173d22;color:#c6f1d2">已規劃（課堂筆記）</span></div>
+<div class="card"><span class="code" style="color:#5ad17a">C2</span><p class="t">貼回自動拆</p><p class="ex">AI 回覆貼回 App：日期變待辦、清單變勾選、表格變表格，先給你確認再存。</p><span class="tag" style="background:#173d22;color:#c6f1d2">推薦</span></div>
+<div class="card"><span class="code" style="color:#5ad17a">C3</span><p class="t">提示詞庫</p><p class="ex">常用提示詞存起來（課堂筆記、劇本拆鏡頭、器材單），用的時候自動帶入這則筆記的內容。</p></div>
+<div class="card"><span class="code" style="color:#5ad17a">C4</span><p class="t">器材單建議</p><p class="ex">拍片專案按「問 AI 要帶什麼」→ 帶入拍攝類型、場地、人數 → 回覆貼回變器材單。</p></div>
+<div style="background:#111113;border:1px dashed #3a3a3c;border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:6px;margin-top:8px">
+<p class="t" style="color:#a1a1a6">我不建議做的</p>
+<p class="ex">App 裡自己做 AI 聊天室（Muse、Gemini 已經做得更好）；App 直接接付費 AI（要金鑰、會花錢、有額度焦慮）。</p>
+</div>
+</div>
+
+</div>
+
+<div style="background:#1c1c1e;border-radius:20px;padding:24px 28px;display:flex;flex-direction:column;gap:10px;max-width:900px">
+<h2 style="margin:0;font-size:22px">我建議的第一批</h2>
+<p class="ex" style="color:#d1d1d6">A1 隨口記（已在做）＋ A2 問狀況 ＋ A4 一句話開專案：橋接做好就順便有。<br>B1 聰明輸入 ＋ B2 筆記整理 ＋ B4 收據記一筆：每天都會用到。<br>C1 ＋ C2：課堂筆記本來就要做，順手做成通用的。</p>
+<p class="ex">要先問你：你的 iPhone 是哪一台？B 那一排要 iPhone 15 Pro 以上才能用，不行的話 B 改成「只用規則＋分享給 AI」。</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1850}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

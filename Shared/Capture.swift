@@ -30,6 +30,26 @@ enum DrawerGuesser {
         }
         return best?.0
     }
+
+    /// 關鍵字有把握嗎：有命中，而且第一名沒有和別的抽屜同分。
+    static func isConfident(text: String, drawers: [Drawer]) -> Bool {
+        let lower = text.lowercased()
+        let scores = drawers.map { d -> Int in
+            var score = 0
+            for k in d.keywords where !k.isEmpty && lower.contains(k.lowercased()) { score += 2 }
+            if lower.contains(d.name.lowercased()) { score += 1 }
+            return score
+        }.sorted(by: >)
+        guard let top = scores.first, top > 0 else { return false }
+        return scores.count < 2 || scores[1] < top
+    }
+
+    /// 模型回的名稱對回抽屜名稱（完全相同優先，其次包含關係）；「都不像」回 nil。
+    static func match(_ name: String, in names: [String]) -> String? {
+        let n = name.trimmingCharacters(in: CharacterSet(charactersIn: " 「」『』\"'。.\n"))
+        guard !n.isEmpty, !n.contains("都不像") else { return nil }
+        return names.first { $0 == n } ?? names.first { n.contains($0) || $0.contains(n) }
+    }
 }
 
 struct CaptureOutcome {

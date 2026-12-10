@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>B1 聰明輸入 AI 版</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.it{display:flex;gap:12px;align-items:flex-start;padding:14px 0;border-top:1px solid #2c2c2e}
+.ck{width:24px;height:24px;border-radius:12px;background:#ff9f0a;flex:none;display:flex;align-items:center;justify-content:center}
+.k{font:600 11px/1 system-ui;padding:4px 7px;border-radius:6px;background:#3a2a10;color:#ffd08a}
+.m{margin:0;font-size:16px;color:#f5f5f7}
+.sub{margin:2px 0 0;font-size:13px;color:#a1a1a6}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#000;color:#f5f5f7;font-family:-apple-system,system-ui,'PingFang TC',sans-serif;padding:60px 20px 24px;display:flex;flex-direction:column;gap:16px;overflow:hidden;position:relative">
+<h1 style="margin:0;font-size:34px">今日</h1>
+<div style="display:flex;gap:10px;align-items:center">
+<label for="q" style="position:absolute;left:-9999px">記一筆</label>
+<input id="q" value="明天跟小美看電影 晚餐450 記得帶傘" style="flex:1;min-width:0;background:#1c1c1e;border:1px solid #ff9f0a;border-radius:14px;color:#f5f5f7;font-size:16px;padding:13px 14px">
+<button aria-label="按住說話" style="width:48px;height:48px;border-radius:24px;border:0;background:#2c2c2e;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffb340" stroke-width="2" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+</div>
+<div style="position:absolute;left:0;right:0;bottom:0;background:#1c1c1e;border-radius:24px 24px 0 0;padding:20px 20px 34px;display:flex;flex-direction:column">
+<div style="width:36px;height:5px;border-radius:3px;background:#48484a;align-self:center;margin-bottom:14px"></div>
+<p style="margin:0 0 4px;font-size:20px;font-weight:700">看懂了，要存這 3 件嗎？</p>
+<p style="margin:0 0 8px;font-size:13px;color:#a1a1a6">iPhone 本機判斷，沒上網。點一行可改。</p>
+<div class="it"><div class="ck"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></div><div style="flex:1"><span class="k">待辦</span><p class="m" style="margin-top:6px">跟小美看電影</p><p class="sub">明天　清單：生活</p></div></div>
+<div class="it"><div class="ck"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></div><div style="flex:1"><span class="k">花費</span><p class="m" style="margin-top:6px">晚餐 $450</p><p class="sub">餐飲　今天　本月還剩 $2,100</p></div></div>
+<div class="it"><div class="ck"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></div><div style="flex:1"><span class="k">提醒</span><p class="m" style="margin-top:6px">記得帶傘</p><p class="sub">明天 早上 8:00 提醒</p></div></div>
+<button style="margin-top:14px;min-height:50px;border:0;border-radius:14px;background:#ff9f0a;color:#000;font-size:17px;font-weight:600">全部存起來</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

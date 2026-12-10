@@ -53,6 +53,8 @@ struct SettingsView: View {
                     LabeledContent("照片用量", value: ByteCountFormatter.string(fromByteCount: Int64(PhotoStore.totalBytes()), countStyle: .file))
                 }
 
+                AISettingsSection()
+
                 Section {
                     NavigationLink {
                         MuseSettingsView()

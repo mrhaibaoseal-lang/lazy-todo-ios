@@ -38,6 +38,7 @@ final class ShareModel: ObservableObject {
     @Published var projects: [Project] = []
     @Published var chosenProjectID: UUID?
     @Published var userNote = ""
+    @Published var asReceipt = false
 
     private var imageDatas: [Data] = []
     @Published var pdfData: Data?
@@ -162,6 +163,11 @@ final class ShareModel: ObservableObject {
             let body = [userNote, sharedText].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
             let outcome = await Capture.savePDF(pdf, title: title, drawer: drawer, project: project, allowOCR: false, in: context)
             if let note = outcome.note, !body.isEmpty { note.text += "\n" + body; try? context.save() }
+        } else if !imageDatas.isEmpty, asReceipt {
+            // 收據／付款截圖：先存照片，打開 App 時再辨識、給確認頁記一筆
+            for d in imageDatas.prefix(4) {
+                if let name = PhotoStore.save(data: d) { PendingReceipts.add(name) }
+            }
         } else if !imageDatas.isEmpty {
             let outcome = await Capture.savePhotos(imageDatas, extraText: text, drawer: drawer, in: context)
             if let project, let note = outcome.note {
@@ -254,8 +260,17 @@ struct ShareView: View {
                         }
                     }
                 }
-                Text("會自動辨識截圖裡的文字，用來猜抽屜、抓日期。")
-                    .font(.caption).foregroundStyle(.secondary)
+                Toggle(isOn: $model.asReceipt) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("這是收據／付款截圖").font(.subheadline.weight(.semibold))
+                        Text("記成一筆花費：打開懶人待辦時讀金額、店家，給你確認").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .tint(.orange)
+                if !model.asReceipt {
+                    Text("會自動辨識截圖裡的文字，用來猜抽屜、抓日期。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             if let u = model.url, model.pdfData == nil,
                let host = u.host, host.contains("drive.google.com") || host.contains("docs.google.com") {

@@ -5,7 +5,7 @@ import SwiftData
 /// 不能用 CloudKit（FlareStore 憑證沒有這個能力），所以資料只存本機。
 enum Persistence {
     static let schema = Schema([Drawer.self, Note.self, TodoItem.self, UserTemplate.self, Project.self, Milestone.self, TodoList.self,
-                                Expense.self, GearItem.self, GearKit.self])
+                                Expense.self, GearItem.self, GearKit.self, PromptTemplate.self])
 
     /// 沒能打開正常的資料庫時的說明（App 會在今日頁顯示，不會默默換成一個空的資料庫讓人以為資料不見）。
     nonisolated(unsafe) static var warning: String?

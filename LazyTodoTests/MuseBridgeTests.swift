@@ -145,7 +145,7 @@ final class MuseBridgeTests: XCTestCase {
         XCTAssertEqual(e.categoryKey, "food")
         XCTAssertNil(MuseApply.apply(try item(#"{"id":"2","kind":"expense","title":"沒金額"}"#), in: context))
 
-        MuseApply.apply(try item(#"{"id":"3","kind":"template","title":"課堂筆記","body":"# 課名\n- [x] 重點"}"#), in: context)
+        MuseApply.apply(try item(##"{"id":"3","kind":"template","title":"課堂筆記","body":"# 課名\n- [x] 重點"}"##), in: context)
         let t = try XCTUnwrap(try context.fetch(FetchDescriptor<UserTemplate>()).first)
         XCTAssertEqual(t.name, "課堂筆記")
         XCTAssertFalse(t.blocks.contains { $0.checked }, "範本的勾選要清掉")
@@ -202,7 +202,7 @@ final class MuseBridgeTests: XCTestCase {
         context.insert(n)
         try context.save()
         let id = n.id.uuidString
-        MuseApply.apply(try action(#"{"id":"a","kind":"action","action":"note_append","targetId":"\#(id)","title":"","body":"## 補充\n- [ ] 讀第五章"}"#), in: context)
+        MuseApply.apply(try action(###"{"id":"a","kind":"action","action":"note_append","targetId":"\###(id)","title":"","body":"## 補充\n- [ ] 讀第五章"}"###), in: context)
         XCTAssertEqual(n.blocks.map(\.type), [.text, .h2, .todo])
         XCTAssertEqual(n.headline, "課堂筆記")
         MuseApply.apply(try action(#"{"id":"b","kind":"action","action":"note_edit","targetId":"\#(id)","title":"導演分析課","pinned":true}"#), in: context)
