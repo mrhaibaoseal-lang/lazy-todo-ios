@@ -219,8 +219,10 @@ final class LazyTodoUITests: XCTestCase {
         XCTAssertTrue(planBar.exists || app.state == .runningForeground)
 
         // 選第一個看得到、點得到的圖示
-        let icon = app.scrollViews.buttons.matching(NSPredicate(format: "hittable == true")).firstMatch
-        XCTAssertTrue(icon.waitForExistence(timeout: 5), "圖示庫是空的")
+        XCTAssertTrue(app.scrollViews.buttons.firstMatch.waitForExistence(timeout: 5), "圖示庫是空的")
+        guard let icon = app.scrollViews.buttons.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+            return XCTFail("圖示庫裡沒有點得到的圖示")
+        }
         icon.tap()
 
         let gone = NSPredicate(format: "exists == false")
