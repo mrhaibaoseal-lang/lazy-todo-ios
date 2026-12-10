@@ -14,8 +14,12 @@ final class IconBlockTests: XCTestCase {
     }
 
     func testOldBlocksWithoutIconSizeStillDecode() throws {
-        let json = #"[{"id":"11111111-1111-1111-1111-111111111111","type":"text","text":"hi"}]"#
-        let blocks = try JSONDecoder().decode([Block].self, from: Data(json.utf8))
+        // 舊資料沒有 iconSize 這個欄位：把它從編碼結果拿掉再解碼
+        let data = try JSONEncoder().encode([Block(.text, text: "hi")])
+        var arr = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        arr[0].removeValue(forKey: "iconSize")
+        let old = try JSONSerialization.data(withJSONObject: arr)
+        let blocks = try JSONDecoder().decode([Block].self, from: old)
         XCTAssertEqual(blocks.first?.text, "hi")
         XCTAssertNil(blocks.first?.iconSize)
     }
