@@ -7,6 +7,10 @@
 //      回前景時 GET /api/inbox 拉取 → 套用 → POST /api/ack；之後 PUT /api/snapshot 上傳快照。
 //
 // token 只在 /setup 產生一次並顯示給使用者，D1 只存 SHA-256 雜湊；repo 裡沒有任何 token。
+//
+// 另外：起床 App 的解鎖訊號在 wake.js（/wake/*、lazytodo_wake_status）。
+
+import { handleWake, WAKE_TOOLS, callWakeTool } from "./wake.js";
 
 export const VERSION = "1.0.0";
 export const LIMITS = {
@@ -583,6 +587,7 @@ export const TOOLS = [
     inputSchema: { type: "object", properties: {} },
   },
 ];
+TOOLS.push(...WAKE_TOOLS);
 
 /** 台灣日期 YYYY-MM-DD。 */
 export function taipeiDay(ms) {
@@ -708,6 +713,7 @@ async function callTool(db, name, args) {
     if (!items.length) return toolText("收件匣是空的，全部都已經被 App 收走了。");
     return toolText(JSON.stringify({ pending: items.length, items }));
   }
+  if (WAKE_TOOLS.some((t) => t.name === name)) return callWakeTool(db, name, args);
   return toolText(`沒有這個工具：${name}`, true);
 }
 
@@ -782,6 +788,7 @@ export async function handle(request, env) {
       return html(`<h2>LazyTodo × Muse 橋接</h2><p>運作中（v${VERSION}）。第一次使用請打開 <a href="/setup" style="color:#f90">/setup</a>。</p>`);
     }
     if (path === "/setup") return handleSetup(request, env, url);
+    if (path === "/wake" || path.startsWith("/wake/")) return handleWake(request, env, path, url);
     if (path.startsWith("/api/")) return handleApi(request, env, path);
     if (path === "/mcp") return handleMcp(request, env, null);
     const m = path.match(/^\/mcp\/([A-Za-z0-9_]+)$/);
