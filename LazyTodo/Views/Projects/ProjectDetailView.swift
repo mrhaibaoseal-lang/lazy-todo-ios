@@ -38,6 +38,7 @@ struct ProjectDetailView: View {
                     header
                     parentLabel
                     summaryCard
+                    ProjectBudgetCard(project: project)
                     timeline
                     noteSections
                 }

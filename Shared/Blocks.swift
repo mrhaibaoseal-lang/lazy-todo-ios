@@ -3,6 +3,7 @@ import SwiftData
 
 enum BlockType: String, Codable, CaseIterable {
     case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image, icon, cameraPlan, storyboard
+    case gear                     // 器材單一行
     case scene, action, character, dialogue, transition
 }
 
@@ -28,6 +29,12 @@ struct Block: Codable, Identifiable, Equatable {
     var colorKey: String? = nil       // 文字顏色（DrawerColor）
     var highlight: Bool? = nil        // 螢光底
     var iconSize: Int? = nil          // 內建圖示區塊大小：0 小、1 中（預設）、2 大
+    // 購物清單／記帳（都是選填，舊資料照讀）
+    var price: Int? = nil             // 單價（新台幣元）
+    var qty: Int? = nil               // 數量
+    var expenseID: UUID? = nil        // 勾掉後記的那筆支出
+    var categoryKey: String? = nil    // 支出分類（ExpenseCategory）
+    var gear: GearInfo? = nil         // 器材單一行（.gear 區塊）
 
     init(_ type: BlockType = .text, text: String = "") {
         self.type = type
@@ -39,6 +46,13 @@ struct Block: Codable, Identifiable, Equatable {
         var b = self
         b.id = UUID()
         b.children = children.map { $0.fresh() }
+        // 複製出來的那行還沒買／還沒借，不連到原本的支出、待辦
+        b.expenseID = nil
+        if var g = b.gear {
+            g.expenseID = nil; g.depositExpenseID = nil; g.todoID = nil
+            g.status = "need"; g.returned = false
+            b.gear = g
+        }
         return b
     }
 }
@@ -135,8 +149,12 @@ struct NoteTemplate: Identifiable {
         NoteTemplate(id: "shoot", name: "拍片企劃", icon: "emoji:clapper", summary: "拍攝日期、器材單、機位、分鏡",
                      drawerNames: ["拍片"]) {
             [Block(.h2, text: "拍攝日期"), Block(.text),
-             Block(.h2, text: "器材單"), Block(.todo), Block(.todo), Block(.todo),
+             Block(.h2, text: "器材單"), Block.gearLine(), Block.gearLine(), Block.gearLine(),
              Block(.h2, text: "機位與分鏡"), Block(.text)]
+        },
+        NoteTemplate(id: "gear", name: "器材單", icon: "emoji:movie_camera", summary: "要帶／已裝箱／帶回，借租押金自動記帳",
+                     drawerNames: ["拍片"]) {
+            [Block.gearLine(), Block.gearLine(), Block.gearLine()]
         },
         NoteTemplate(id: "script", name: "劇本", icon: "emoji:memo", summary: "場景、動作、角色、對白，按 Enter 自動換格式",
                      drawerNames: ["拍片"], isScript: true) {
@@ -236,5 +254,38 @@ extension NoteTemplate {
                             drawerNames: u.drawerName.map { [$0] } ?? [], isScript: u.isScript, isUser: true) {
             u.blocks.map { $0.fresh() }
         }
+    }
+}
+
+extension Array where Element == Block {
+    /// 依 id 找區塊（含子頁面裡的）。
+    func find(_ id: UUID) -> Block? {
+        for b in self {
+            if b.id == id { return b }
+            if let c = b.children.find(id) { return c }
+        }
+        return nil
+    }
+
+    /// 依 id 改區塊（含子頁面裡的）；找到回傳 true。
+    @discardableResult
+    mutating func mutate(_ id: UUID, _ change: (inout Block) -> Void) -> Bool {
+        for i in indices {
+            if self[i].id == id { change(&self[i]); return true }
+            if self[i].children.mutate(id, change) { return true }
+        }
+        return false
+    }
+
+    /// 攤平（含子頁面裡的）。
+    var flattened: [Block] { flatMap { [$0] + $0.children.flattened } }
+}
+
+extension Block {
+    /// 器材單的空白一行。
+    static func gearLine(_ name: String = "") -> Block {
+        var b = Block(.gear, text: name)
+        b.gear = GearInfo()
+        return b
     }
 }

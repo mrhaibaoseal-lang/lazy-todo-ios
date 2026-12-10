@@ -8,6 +8,10 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     var isScript = false
     var allowSubpage = true
     var currentNoteID: UUID? = nil
+    /// 購物清單：勾選行打「SD卡 450 x2」換行時自動抓出價錢與數量
+    var shopping = false
+    /// 篩選時先藏起來的區塊（分類篩選、已買收起來）
+    var hiddenIDs: Set<UUID> = []
     @ViewBuilder var header: () -> Header
     @ViewBuilder var footer: () -> Footer
 
@@ -38,7 +42,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     // 用 id 查找綁定（不用 ForEach($blocks)），刪除／合併區塊時才不會索引超出範圍閃退
-                    ForEach(blocks.map(\.id), id: \.self) { id in
+                    ForEach(blocks.map(\.id).filter { !hiddenIDs.contains($0) }, id: \.self) { id in
                         HStack(alignment: .top, spacing: 6) {
                             BlockRow(
                                 block: blockBinding(id),
@@ -53,7 +57,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                             // 把手：點一下出選單（改格式、移動、刪除），按住拖曳排序
                             Menu {
                                 let bt = blocks.first { $0.id == id }?.type ?? .text
-                                let isText = ![.image, .icon, .cameraPlan, .storyboard, .divider, .link, .noteRef, .table, .subpage].contains(bt)
+                                let isText = ![.image, .icon, .cameraPlan, .storyboard, .divider, .link, .noteRef, .table, .subpage, .gear].contains(bt)
                                 if !isText {
                                     EmptyView()
                                 } else if isScript {
@@ -130,6 +134,10 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.bg.ignoresSafeArea())
+        // 離開一行時抓價錢（最後一行沒按 Enter 也會抓到）
+        .onChange(of: focus) { old, _ in
+            if shopping, let o = old, let i = index(o) { applyMoney(i) }
+        }
         .safeAreaInset(edge: .bottom) {
             if focus != nil { toolbar }
         }
@@ -287,6 +295,13 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
             blocks[i].type = .text
             return
         }
+        if cur.type == .gear {
+            // 連到支出／待辦的器材行不變成文字（要刪請用把手選單）
+            if let g = cur.gear, g.expenseID != nil || g.depositExpenseID != nil || g.todoID != nil { return }
+            blocks[i].type = .text
+            blocks[i].gear = nil
+            return
+        }
         guard i > 0 else { return }
         let prev = blocks[i - 1]
         let textual: Set<BlockType> = [.h1, .h2, .text, .todo, .bullet, .callout, .toggle,
@@ -342,6 +357,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
     private func nextType(after t: BlockType) -> BlockType {
         switch t {
         case .todo: return .todo
+        case .gear: return .gear
         case .bullet: return .bullet
         case .scene: return .action
         case .action: return .action
@@ -350,6 +366,16 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
         case .transition: return .scene
         default: return .text
         }
+    }
+
+    /// 購物清單的勾選行：「SD卡 64G 450 x2」→ 名稱 SD卡 64G、價錢 450、數量 2。已經有價錢的不動。
+    private func applyMoney(_ i: Int) {
+        guard shopping, blocks.indices.contains(i), blocks[i].type == .todo, blocks[i].price == nil else { return }
+        let r = MoneyParser.parseLine(blocks[i].text)
+        guard let p = r.price, !r.title.isEmpty else { return }
+        blocks[i].text = r.title
+        blocks[i].price = p
+        blocks[i].qty = r.qty
     }
 
     private func handleInput(_ id: UUID, _ new: String) {
@@ -371,6 +397,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
             let first = clean(lines[0])
             blocks[i].text = first.0
             if let bt = first.1, type == .text { blocks[i].type = bt }
+            applyMoney(i)
             var insertAt = i + 1
             var lastID = blocks[i].id
             for l in lines.dropFirst() {
@@ -378,6 +405,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
                 if t.isEmpty && listType != nil { continue }
                 let nb = Block(listType ?? bt ?? nextType(after: type), text: t)
                 blocks.insert(nb, at: insertAt)
+                applyMoney(insertAt)
                 insertAt += 1
                 lastID = nb.id
             }
@@ -389,12 +417,17 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
         if let nl = new.firstIndex(of: "\n") {
             let head = String(new[..<nl])
             let tail = String(new[new.index(after: nl)...]).replacingOccurrences(of: "\n", with: " ")
-            if (type == .todo || type == .bullet) && head.isEmpty && tail.isEmpty {
+            if (type == .todo || type == .bullet || type == .gear) && head.isEmpty && tail.isEmpty {
+                if type == .gear, let g = blocks[i].gear, g.expenseID != nil || g.depositExpenseID != nil || g.todoID != nil {
+                    return   // 已經連到支出／待辦的器材行不要直接變成文字
+                }
+                blocks[i].gear = nil
                 blocks[i].type = .text   // 空的清單項目再按 Enter：跳出清單
                 blocks[i].text = ""
                 return
             }
             blocks[i].text = head
+            applyMoney(i)
             let nb = Block(nextType(after: type), text: tail)
             blocks.insert(nb, at: i + 1)
             let nid = nb.id
@@ -536,6 +569,7 @@ struct BlockEditorSurface<Header: View, Footer: View>: View {
         if type == .table { nb.rows = [["", ""], ["", ""]] }
         if type == .cameraPlan { nb.plan = CameraPlan() }
         if type == .storyboard { nb.frames = (0..<3).map { _ in StoryFrame() } }
+        if type == .gear { nb.gear = GearInfo() }
         place([nb])
         if type != .divider && type != .icon && type != .table && type != .link && type != .cameraPlan && type != .storyboard {
             let nid = nb.id

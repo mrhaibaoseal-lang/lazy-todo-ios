@@ -93,5 +93,20 @@
 4. 筆記編輯器階段（規格已定案，含「引用其他筆記」：插入面板或打 @ 搜尋筆記（含機位圖、分鏡），三種放法＝只放連結／同步顯示（預設）／複製一份，原筆記列出「被哪些筆記引用」；見分支 claude/project-thread-qmnmji 的 `正式版計畫.md` 最後兩節）：區塊式編輯（12 種區塊、可拖曳、子頁面只開一層）、鍵盤上方玻璃膠囊工具列＋「＋」／「/」插入面板、打字捷徑、圓形勾選與進度、封面圖示、範本選擇（依抽屜推薦）、劇本模式。建議拆成兩個 PR：編輯器核心、範本＋劇本模式。使用者尚未決定階段順序。
 - 設計依據：`正式版計畫.md`、草稿 https://claude.ai/artifact/4XYUyt72GBXNgWBXLLbhje
 
+## 購物清單・器材單・記帳（PR #20 實作完成，2026-12-10）
+- 資料：`Shared/Money.swift`（`Expense`、`GearItem`、`GearKit`、`GearInfo`、`ExpenseCategory`、`ListTotals`、`SpendStats`、`MoneySettings` 每月預算存 App Group `lazytodo.monthlyBudget`）、`Shared/MoneyParser.swift`、`Shared/SplitCalculator.swift`；`Block` 加 `price/qty/expenseID/categoryKey/gear`、新區塊 `.gear`；`Project` 加 `budget/members`；備份含支出／器材庫／套組（舊備份照讀）。
+- 連動：`LazyTodo/MoneyOps.swift`（清單勾掉建支出、刪支出時拿掉清單連結）、`LazyTodo/GearOps.swift`（租金→器材租借支出、押金→押金支出、歸還日→待辦、歸還→待辦完成＋押金已退、要買→「要買的器材」清單）。都在 `NoteEditorView` 的 `onChange(of: blocks)` 觸發。
+- 畫面：`Views/Money/`（花費頁 `SpendView`、記一筆 `ExpenseEditSheet`、清單合計卡與價錢 `ShoppingBits`、器材單／器材庫／套組 `GearViews`、專案預算＋分帳 `ProjectBudgetView`）。今日頁：輸入框偵測支出膠囊、本月花費小卡。設定頁：花費與預算、器材庫。
+- 購物清單模式＝「要買」抽屜或任何勾選行有價錢；已買的預設收起（合計卡「顯示已買」）。
+- 測試：`MoneyParserTests`、`SplitCalculatorTests`、`GearInfoTests`；介面測試：今日記「午餐 120」、清單「450 x2」勾掉→花費頁、器材庫新增。
+- 沒在實機驗證：商品網址抓價錢（蝦皮可能擋爬蟲）、收據 OCR 準確度、器材歸還待辦提醒。
+- 之後可做：分類自訂、外幣、器材單依分組分區顯示、專案成員在「編輯專案」也能改。
+
+## （規劃紀錄）購物清單・器材單・記帳（2026-12-10 使用者定案「四個全做」）
+- 規格在 `正式版計畫.md` 最後一節「購物清單・器材單・記帳」，草稿 https://claude.ai/artifact/33J5ErBw5LpYQb7hEVVYxp （M1–M4）。
+- 重點：錢只記在 `Expense` 一個地方，清單／器材單／專案都連到它（使用者特別要求互通）。
+- 依序 4 個 PR：①資料層＋MoneyParser＋分帳演算法（單元測試）②M1＋M3 ③M2 器材單＋器材庫＋借租連動 ④M4 專案預算＋分帳＋LINE 結算。CI（含自動測試）過就合併發佈（使用者先前已同意）。
+- 建議模型：Opus（新資料模型＋多處連動）。
+
 ## 建議模型
 - 一般功能開發 Sonnet；CI 卡關或架構問題用 Opus。

@@ -12,6 +12,9 @@ struct BlockRow: View {
     var onChangeType: (BlockType) -> Void
     var onRecognize: () -> Void = {}
     @State private var showIconPicker = false
+    @State private var editPrice = false
+    @State private var editGear = false
+    @Environment(\.shoppingList) private var shopping
     @Environment(\.modelContext) private var context
     // 不在每一行各掛一個 @Query（每打一字就全部重查，會卡）；要用時才查
     private func project(_ id: UUID) -> Project? {
@@ -29,6 +32,8 @@ struct BlockRow: View {
         let base = content
             .frame(maxWidth: .infinity, alignment: .leading)
             .sheet(isPresented: $showIconPicker) { IconPickerSheet { block.icon = $0 } }
+            .sheet(isPresented: $editPrice) { PriceEditSheet(block: $block) }
+            .sheet(isPresented: $editGear) { GearEditSheet(block: $block) }
             .sheet(item: $openProject) { p in NavigationStack { ProjectDetailView(project: p) }.preferredColorScheme(.dark) }
         if Self.menuTypes.contains(block.type) {
             base.contextMenu { menuItems }
@@ -100,14 +105,26 @@ struct BlockRow: View {
                         .foregroundStyle(block.checked ? Theme.accent : Theme.secondary)
                 }
                 .buttonStyle(.plain)
-                field("待辦", color: block.checked ? Theme.tertiary : .white)
+                .accessibilityIdentifier("block.check")
+                field(shopping ? "要買什麼（可打價錢：SD卡 450 x2）" : "待辦", color: block.checked ? Theme.tertiary : .white)
                     .strikethrough(block.checked)
+                if shopping || block.price != nil {
+                    PriceTag(block: block) { editPrice = true }
+                        .padding(.top, 2)
+                }
                 if let pid = block.projectID {
                     Button { openProject = project(pid) } label: {
                         Image(systemName: "folder.fill").foregroundStyle(Color.purple)
                     }
                     .buttonStyle(.plain)
                 }
+            }
+        case .gear:
+            HStack(alignment: .center, spacing: 8) {
+                GearStatusButton(block: $block)
+                IconView(ref: GearGroup.icon((block.gear ?? GearInfo()).resolvedGroup(block.text)), size: 18)
+                field("器材名稱", color: (block.gear?.status ?? "need") == "need" ? .white : Theme.secondary)
+                GearTagMenu(block: $block) { editGear = true }
             }
         case .bullet:
             HStack(alignment: .top, spacing: 10) {

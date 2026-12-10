@@ -126,3 +126,36 @@ extension Note {
         for name in mine where !used.contains(name) { PhotoStore.delete(name) }
     }
 }
+
+/// 商品網址：盡量抓標題與價錢（蝦皮、momo 等有 og 標籤的網頁）；抓不到就只回傳 nil。
+enum ProductMeta {
+    static func fetch(_ url: URL) async -> (title: String?, price: Int?) {
+        var req = URLRequest(url: url, timeoutInterval: 8)
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let html = String(data: data.prefix(600_000), encoding: .utf8) else { return (nil, nil) }
+        return parse(html)
+    }
+
+    static func parse(_ html: String) -> (title: String?, price: Int?) {
+        func meta(_ prop: String) -> String? {
+            let p1 = "<meta[^>]+(?:property|name|itemprop)=[\"']\(prop)[\"'][^>]*content=[\"']([^\"']*)[\"']"
+            let p2 = "<meta[^>]+content=[\"']([^\"']*)[\"'][^>]*(?:property|name|itemprop)=[\"']\(prop)[\"']"
+            for p in [p1, p2] {
+                guard let re = try? NSRegularExpression(pattern: p, options: .caseInsensitive) else { continue }
+                let ns = html as NSString
+                if let m = re.firstMatch(in: html, range: NSRange(location: 0, length: ns.length)) {
+                    return ns.substring(with: m.range(at: 1))
+                }
+            }
+            return nil
+        }
+        let title = meta("og:title")
+        let raw = meta("product:price:amount") ?? meta("og:price:amount") ?? meta("price")
+        let price = raw.flatMap { s -> Int? in
+            let digits = s.replacingOccurrences(of: ",", with: "").split(separator: ".").first.map(String.init) ?? ""
+            return Int(digits.filter(\.isNumber))
+        }
+        return (title?.isEmpty == true ? nil : title, (price ?? 0) > 0 ? price : nil)
+    }
+}
