@@ -204,7 +204,31 @@ final class LazyTodoUITests: XCTestCase {
         let start = app.buttons["開始畫機位圖"]
         XCTAssertTrue(start.waitForExistence(timeout: 10), "機位圖筆記裡找不到「開始畫機位圖」")
         start.tap()
+        addCustomProp()
 
+        app.navigationBars["機位圖"].buttons["完成"].tap()
+        XCTAssertTrue(app.buttons["編輯機位圖"].waitForExistence(timeout: 10), "按完成後沒有回到筆記裡的機位圖")
+        sleep(2)
+        XCTAssertTrue(app.buttons["編輯機位圖"].exists, "回到筆記後畫面又自己跳走了")
+    }
+
+    /// 分鏡格裡的草圖編輯器也是同一個機位圖編輯器。
+    func testStoryboardFrameCustomPropStaysOpen() {
+        goTab("筆記")
+        el("notes.add").tap()
+        app.buttons["分鏡"].tap()
+        let frame = app.staticTexts["1"].firstMatch
+        XCTAssertTrue(frame.waitForExistence(timeout: 10), "分鏡筆記裡找不到第 1 格")
+        frame.tap()
+        addCustomProp()
+        app.navigationBars["機位圖"].buttons["完成"].tap()
+        XCTAssertTrue(app.staticTexts["1"].firstMatch.waitForExistence(timeout: 10), "按完成後沒有回到分鏡")
+        sleep(2)
+        XCTAssertTrue(app.staticTexts["1"].firstMatch.exists, "回到分鏡後畫面又自己跳走了")
+    }
+
+    /// 在全螢幕機位圖編輯器裡：自訂道具 → 選圖示 → 編輯畫面要還在。
+    private func addCustomProp() {
         let planBar = app.navigationBars["機位圖"]
         XCTAssertTrue(planBar.waitForExistence(timeout: 10), "全螢幕機位圖編輯器沒打開")
 
@@ -216,26 +240,19 @@ final class LazyTodoUITests: XCTestCase {
         XCTAssertTrue(pickerBar.waitForExistence(timeout: 10), "按「自訂道具」後選圖示面板沒出現")
         sleep(3)
         XCTAssertTrue(pickerBar.exists, "選圖示面板自己跑掉了")
-        XCTAssertTrue(planBar.exists || app.state == .runningForeground)
+        XCTAssertTrue(planBar.exists, "選圖示面板出現後，機位圖編輯畫面不見了")
 
-        // 選第一個看得到、點得到的圖示
         XCTAssertTrue(app.scrollViews.buttons.firstMatch.waitForExistence(timeout: 5), "圖示庫是空的")
         guard let icon = app.scrollViews.buttons.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
             return XCTFail("圖示庫裡沒有點得到的圖示")
         }
         icon.tap()
 
-        let gone = NSPredicate(format: "exists == false")
-        expectation(for: gone, evaluatedWith: pickerBar)
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: pickerBar)
         waitForExpectations(timeout: 10)
-        sleep(2)
+        sleep(3)   // 實機回報的「跳出又跑回去」發生在選完之後的幾秒內
         XCTAssertEqual(app.state, .runningForeground, "選完自訂道具後 App 閃退")
         XCTAssertTrue(app.navigationBars["機位圖"].exists, "選完自訂道具後，機位圖編輯畫面自己關掉了")
-
-        app.buttons["完成"].tap()
-        XCTAssertTrue(app.buttons["編輯機位圖"].waitForExistence(timeout: 10), "按完成後沒有回到筆記裡的機位圖")
-        sleep(2)
-        XCTAssertTrue(app.buttons["編輯機位圖"].exists, "回到筆記後畫面又自己跳走了")
     }
 
     // MARK: 待辦
