@@ -247,6 +247,8 @@ enum MuseActivity {
             return true
         case .restoreTodo(let s):
             guard let t = MuseStore.todo(s.id, c), !t.isGone else { return false }
+            // 復原「完成重複待辦」：先走取消完成，順便收回剛產生的下一次
+            if t.isDone && !s.isDone { TodoOps.setDone(t, false, in: c) }
             s.write(to: t, in: c)
             return true
         case .recreateTodo(let s):

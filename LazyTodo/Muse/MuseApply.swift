@@ -182,7 +182,7 @@ enum MuseApply {
 
         let drawers = (try? context.fetch(FetchDescriptor<Drawer>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
         note.drawer = match(item.drawer, in: drawers, name: { $0.name })
-            ?? (item.kind == "checklist" && looksLikeShopping(blocks) ? drawers.first { $0.name == "要買" } : nil)
+            ?? (item.kind == "checklist" && looksLikeShopping(blocks) ? drawers.with(.shopping) : nil)
             ?? DrawerGuesser.guess(text: note.text, url: nil, drawers: drawers)
         note.project = project(named: item.project, in: context)
 
@@ -255,7 +255,7 @@ enum MuseApply {
                 n.text = ["器材單（\(kit.name)）", blocks.plainText].filter { !$0.isEmpty }.joined(separator: "\n")
                 context.insert(n)
                 n.project = p
-                n.drawer = drawers.first { $0.name == "拍片" }
+                n.drawer = drawers.with(.film)
                 refs.append(MuseRef(.note, n.id))
             }
         }

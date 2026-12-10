@@ -318,6 +318,11 @@ test("舊版資料庫（沒有 fingerprint／result 欄位）會自動補上", a
   assert.deepEqual(inbox.items.map((i) => i.title), ["舊的", "新的"]);
 });
 
+test("草稿抽屜改名後，摘要照樣算放太久的草稿", () => {
+  const snap = { today: "2026-12-10", draftDrawer: "提示詞", notes: [{ id: "n", title: "舊的", drawer: "提示詞", updated: "2026-12-01T10:00" }, { id: "m", title: "別的", drawer: "草稿", updated: "2026-12-01T10:00" }] };
+  assert.deepEqual(summarize(snap, "week", 0).staleDrafts.map((n) => n.title), ["舊的"]);
+});
+
 test("新欄位檢查：makeTodo、課程設定、花費／器材修改", () => {
   assert.equal(validateInboxItem({ kind: "note", title: "a", due: "2026-12-20", makeTodo: false }).item.makeTodo, false);
   assert.equal(validateInboxItem({ kind: "note", title: "a" }).item.makeTodo, undefined);

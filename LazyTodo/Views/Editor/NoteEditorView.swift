@@ -542,7 +542,7 @@ struct NoteEditorView: View {
     /// 「要買」抽屜的筆記，或有任何一行填了價錢。
     private var isShopping: Bool {
         guard !note.isScript else { return false }
-        return note.drawer?.name == "要買" || blocks.contains { $0.type == .todo && $0.price != nil }
+        return (note.drawer?.hasRole(.shopping) ?? false) || blocks.contains { $0.type == .todo && $0.price != nil }
     }
 
     private func lineCategory(_ b: Block) -> ExpenseCategory {

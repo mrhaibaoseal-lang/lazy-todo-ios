@@ -18,10 +18,13 @@ Muse ──(MCP 自訂連接器)──▶ Worker /mcp ──▶ D1 收件匣
 | 工具 | 做什麼 |
 |---|---|
 | `lazytodo_add` | 新增 1–50 筆。`kind`：`todo` 待辦、`note` 筆記（body 可用簡單 Markdown）、`checklist` 清單、`project` 專案＋日期表、`expense` 花費、`template` 範本、`gear` 器材、`todolist` 待辦清單、`drawer` 抽屜 |
-| `lazytodo_change` | 改已有的東西 1–50 個動作：待辦完成／取消完成／修改／刪除、筆記加內容／修改／搬移／置頂／收起／刪除（進最近刪除）、專案修改／加日期、里程碑打勾／修改／刪除 |
+| `lazytodo_change` | 改已有的東西 1–50 個動作：待辦完成／取消完成／修改／刪除、筆記加內容／修改／搬移／置頂／收起／刪除（進最近刪除）、專案修改（含課程的上課時段、Gemini 筆記本、第 1 週）／加日期、里程碑打勾／修改／刪除、花費修改／刪除、器材修改。快照裡沒有的 id 送出時就拒絕 |
 | `lazytodo_read_snapshot` | 讀快照（可只看 todos／notes／projects／expenses／gear／names，可搜尋） |
 | `lazytodo_summary` | 週／月摘要：完成幾件、快到期、逾期、花費 vs 預算（總額、分類、專案）、放太久的草稿 |
-| `lazytodo_inbox_status` | 看還有哪些沒被 App 收走 |
+| `lazytodo_inbox_status` | 看還有哪些沒被 App 收走（pending），以及最近 24 小時 App 怎麼處理每一筆（recent：ok／notFound／duplicate…＋放到哪個清單／抽屜／專案） |
+| `lazytodo_cancel` | 取消還沒被 App 收走的（用回覆裡的收件匣 id） |
+
+同樣內容 10 分鐘內重送會被忽略（Muse 重試不會重複建立）。名稱（清單／抽屜／專案）要完整：有好幾個相近的就不猜，結果會寫在 inbox_status。
 
 ## 在 Muse 裡可以這樣說
 

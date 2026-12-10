@@ -108,9 +108,11 @@ enum ReviewScheduler {
         // D、F：筆記
         let notes = (try? context.fetch(FetchDescriptor<Note>())) ?? []
         for n in notes where !n.archived {
-            let drawerName = n.drawer?.name ?? ""
+            // 認抽屜的用途、不認名稱：使用者把「拍片」「草稿」改名，提醒照樣有效
+            let isFilm = n.drawer?.hasRole(.film) ?? false
+            let isDraft = n.drawer?.hasRole(.draft) ?? false
 
-            if drawerName == "拍片", let due = n.dueDate,
+            if isFilm, let due = n.dueDate,
                let day = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: due)) {
                 let fire = at(18, on: day)
                 if fire > now {
@@ -136,7 +138,7 @@ enum ReviewScheduler {
                 }
             }
 
-            if drawerName == "草稿" {
+            if isDraft {
                 let key = "\(prefix)F.\(n.id).\(Int(n.updatedAt.timeIntervalSince1970))"
                 keep.insert(key)
                 if notified.contains(key) { continue }

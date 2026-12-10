@@ -780,7 +780,7 @@ export function summarize(snap, period, nowMs) {
     .map((p) => ({ name: p.name, budget: p.budget, spent: p.spent }));
   const staleBefore = addDays(today, -3);
   const staleDrafts = (Array.isArray(snap?.notes) ? snap.notes : [])
-    .filter((n) => n.drawer === "草稿" && day(n.updated) && day(n.updated) < staleBefore)
+    .filter((n) => n.drawer === (snap?.draftDrawer || "草稿") && day(n.updated) && day(n.updated) < staleBefore)
     .map((n) => ({ id: n.id, title: n.title, updated: n.updated }));
   return {
     period, today, from, until,

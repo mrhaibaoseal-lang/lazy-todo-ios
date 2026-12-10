@@ -88,7 +88,7 @@ enum WeeklyReview {
         up.sort { $0.date < $1.date }
 
         let staleLimit = now.addingTimeInterval(-7 * 86_400)
-        let stale = notes.filter { $0.drawer?.name == "草稿" && !$0.archived && $0.updatedAt < staleLimit }.count
+        let stale = notes.filter { ($0.drawer?.hasRole(.draft) ?? false) && !$0.archived && $0.updatedAt < staleLimit }.count
         return WeeklyStats(weekStart: start, done: done, spent: spent, lastWeekSpent: last, upcoming: Array(up.prefix(3)), staleDrafts: stale)
     }
 }

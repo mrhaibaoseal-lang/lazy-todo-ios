@@ -11,6 +11,8 @@ final class Drawer {
     var keywords: [String] = []        // 自動歸類關鍵字
     var sortIndex: Int = 0
     var createdAt: Date = Date()
+    /// 特殊用途（film 拍片／draft 草稿／shopping 要買），提醒與自動歸類認這個，不認名稱，所以抽屜改名也照樣有效。
+    var role: String = ""
 
     @Relationship(deleteRule: .nullify, inverse: \Note.drawer)
     var notes: [Note] = []
@@ -21,6 +23,33 @@ final class Drawer {
         self.colorKey = colorKey
         self.keywords = keywords
         self.sortIndex = sortIndex
+    }
+}
+
+/// 抽屜的特殊用途。舊資料還沒標用途時，退回用預設名稱找。
+enum DrawerRole: String, CaseIterable {
+    case film, draft, shopping
+
+    var defaultName: String {
+        switch self {
+        case .film: return "拍片"
+        case .draft: return "草稿"
+        case .shopping: return "要買"
+        }
+    }
+}
+
+extension Drawer {
+    /// 這個抽屜是不是某種用途（有標用途就看用途；沒標的舊資料看名稱）。
+    func hasRole(_ r: DrawerRole) -> Bool {
+        role.isEmpty ? name == r.defaultName : role == r.rawValue
+    }
+}
+
+extension Array where Element == Drawer {
+    /// 找某種用途的抽屜：先找有標這個用途的，沒有再找沒標用途、名稱是預設名稱的。
+    func with(_ r: DrawerRole) -> Drawer? {
+        first { $0.role == r.rawValue } ?? first { $0.role.isEmpty && $0.name == r.defaultName }
     }
 }
 
@@ -82,6 +111,7 @@ final class TodoItem {
     var sortIndex: Int = 0
     var showInCalendar: Bool = true
     var repeatSpawned: Bool = false        // 重複待辦完成時已產生下一次
+    var spawnedNextID: UUID? = nil         // 產生的下一次是哪一件（誤勾取消時用來收回）
 
     init(title: String, dueDate: Date? = nil, hasTime: Bool = false) {
         self.title = title

@@ -239,7 +239,7 @@ struct NotesView: View {
         let note = Note(text: title)
         context.insert(note)
         note.blocks = [b, Block(.text)]
-        note.drawer = drawers.first { $0.name == "拍片" }
+        note.drawer = drawers.with(.film)
         note.iconName = type == .cameraPlan ? "emoji:movie_camera" : "emoji:film_frames"
         try? context.save()
         editingNote = note

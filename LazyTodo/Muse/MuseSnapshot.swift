@@ -88,6 +88,8 @@ struct MuseSnapshot: Codable {
     var upcoming: [UpcomingRow]
     var lists: [String]
     var drawers: [String]
+    /// 「草稿」用途的抽屜現在叫什麼（使用者可能改名；摘要算「放太久的草稿」用）
+    var draftDrawer: String?
     var templates: [String]
     var projectNames: [String]
     var todos: [Todo]
@@ -219,6 +221,7 @@ struct MuseSnapshot: Codable {
             upcoming: upcoming.map { $0.1 },
             lists: lists.map(\.name),
             drawers: drawers.map(\.name),
+            draftDrawer: drawers.with(.draft)?.name,
             templates: NoteTemplate.all.map(\.name) + userTemplates.map(\.name),
             projectNames: projects.filter { !$0.finished }.map(\.name),
             todos: todoRows,
