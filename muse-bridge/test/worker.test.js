@@ -1,7 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
-import { summarize, validateInboxItem, validateAction, normalizeDue, filterSnapshot, resetSchemaFlagForTests, TOOLS } from "../src/core.js";
+import { summarize, validateInboxItem, validateAction, normalizeDue, filterSnapshot, resetSchemaFlagForTests, TOOLS, snapshotIds, checkActionTarget } from "../src/core.js";
 import { fakeD1 } from "./d1.js";
 
 const BASE = "https://muse.example.workers.dev";
@@ -203,4 +203,136 @@ test("週／月摘要", () => {
   assert.equal(m.until, "2026-12-31");
   assert.equal(m.spending.spent, 1020);
   assert.equal(m.spending.byCategory[0].category, "gearRent");
+});
+
+// ───────── 1.1：防重送、送出時檢查 id、取消、App 回報結果 ─────────
+
+const tool = async (token, name, args, id = 1) =>
+  (await (await rpc(token, { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } })).json()).result;
+const appGet = (app, path) => call(path, { headers: { authorization: `Bearer ${app}` } });
+const appPost = (app, path, body) =>
+  call(path, { method: "POST", headers: { authorization: `Bearer ${app}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+
+test("同樣內容 10 分鐘內重送不會重複建立", async () => {
+  const { app, muse } = await setup();
+  const item = { kind: "todo", title: "交報告", due: "2026-12-20", list: "學校" };
+  const first = await tool(muse, "lazytodo_add", { items: [item] });
+  assert.match(first.content[0].text, /已放進 LazyTodo 收件匣 1 筆/);
+  const again = await tool(muse, "lazytodo_add", { items: [item, { kind: "todo", title: "另一件" }] });
+  assert.ok(!again.isError);
+  assert.match(again.content[0].text, /已經送過一樣的/);
+  assert.match(again.content[0].text, /已放進 LazyTodo 收件匣 1 筆/);
+  const inbox = await (await appGet(app, "/api/inbox")).json();
+  assert.equal(inbox.items.length, 2);
+
+  // App 收走之後再重送（10 分鐘內）也不會重複
+  await appPost(app, "/api/ack", { ids: inbox.items.map((i) => i.id) });
+  const third = await tool(muse, "lazytodo_add", { items: [item] });
+  assert.match(third.content[0].text, /已經送過一樣的/);
+  assert.equal((await (await appGet(app, "/api/inbox")).json()).items.length, 0);
+
+  // 超過 10 分鐘就當作新的一筆
+  env.DB.raw.prepare("UPDATE muse_inbox SET created_at = created_at - 11 * 60000").run();
+  const later = await tool(muse, "lazytodo_add", { items: [item] });
+  assert.match(later.content[0].text, /已放進 LazyTodo 收件匣 1 筆/);
+
+  // 同一個修改動作重送也一樣
+  await tool(muse, "lazytodo_change", { actions: [{ action: "todo_complete", id: "T1" }] });
+  const dupAction = await tool(muse, "lazytodo_change", { actions: [{ action: "todo_complete", id: "T1" }] });
+  assert.match(dupAction.content[0].text, /已經送過一樣的/);
+});
+
+test("修改動作：快照裡沒有的 id 送出時就拒絕", async () => {
+  const { app, muse } = await setup();
+  const snap = {
+    todos: [{ id: "T1", title: "a" }], doneTodos: [{ id: "T9", title: "done" }],
+    notes: [{ id: "N1", title: "n" }], archivedNotes: [{ id: "N2", title: "收起來的" }],
+    projects: [{ id: "P1", name: "畢製", milestones: [{ id: "M1", title: "開拍", date: "2027-01-10" }] }],
+    expenses: [{ id: "E1", title: "午餐", amount: 120 }], gear: [{ id: "G1", name: "A7IV" }],
+  };
+  await call("/api/snapshot", { method: "PUT", headers: { authorization: `Bearer ${app}` }, body: JSON.stringify(snap) });
+  const r = await tool(muse, "lazytodo_change", { actions: [
+    { action: "todo_complete", id: "T1" },
+    { action: "todo_reopen", id: "T9" },
+    { action: "note_edit", id: "N2", archived: false },
+    { action: "milestone_done", id: "M1" },
+    { action: "expense_edit", id: "E1", amount: 150 },
+    { action: "gear_edit", id: "G1", rentPerDay: 500 },
+    { action: "todo_complete", id: "沒有這個" },
+    { action: "note_append", id: "T1", body: "x" },
+  ] });
+  assert.match(r.content[0].text, /6 個動作/);
+  assert.match(r.content[0].text, /沒排進去 2 個/);
+  assert.match(r.content[0].text, /快照裡沒有這個待辦 id/);
+  assert.match(r.content[0].text, /快照裡沒有這個筆記 id/);
+
+  const ids = snapshotIds(snap);
+  assert.equal(checkActionTarget("milestone_edit", "M1", ids), null);
+  assert.ok(checkActionTarget("project_edit", "M1", ids));
+  assert.equal(checkActionTarget("todo_edit", "任何", null), null); // 沒快照就不擋
+});
+
+test("取消還沒匯入的；已匯入的取消不了", async () => {
+  const { app, muse } = await setup();
+  const add = await tool(muse, "lazytodo_add", { items: [{ title: "要取消的" }, { title: "會被收走的" }] });
+  const ids = [...add.content[0].text.matchAll(/id ([0-9a-f-]{36})/g)].map((m) => m[1]);
+  assert.equal(ids.length, 2);
+  await appPost(app, "/api/ack", { ids: [ids[1]] });
+  const c = await tool(muse, "lazytodo_cancel", { ids: [ids[0], ids[1], "nope"] });
+  assert.match(c.content[0].text, /已取消 1 筆/);
+  assert.match(c.content[0].text, /1 筆已經被 App 收走/);
+  assert.match(c.content[0].text, /找不到這個收件匣 id/);
+  assert.equal((await (await appGet(app, "/api/inbox")).json()).items.length, 0);
+});
+
+test("App ack 帶結果 → Muse 在 inbox_status 看得到", async () => {
+  const { app, muse } = await setup();
+  await tool(muse, "lazytodo_add", { items: [{ title: "交報告", project: "畢製" }] });
+  await tool(muse, "lazytodo_change", { actions: [{ action: "todo_complete", id: "T1" }] });
+  const inbox = await (await appGet(app, "/api/inbox")).json();
+  const [todo, act] = inbox.items;
+  await appPost(app, "/api/ack", {
+    ids: [todo.id, act.id],
+    results: {
+      [todo.id]: { status: "ok", detail: "放在專案《畢製》" },
+      [act.id]: { status: "notFound", detail: "找不到要改的對象" },
+    },
+  });
+  const st = JSON.parse((await tool(muse, "lazytodo_inbox_status", {})).content[0].text);
+  assert.equal(st.pending, 0);
+  const byId = Object.fromEntries(st.recent.map((r) => [r.id, r]));
+  assert.equal(byId[todo.id].status, "ok");
+  assert.equal(byId[todo.id].detail, "放在專案《畢製》");
+  assert.equal(byId[act.id].status, "notFound");
+  assert.equal(byId[act.id].targetId, "T1");
+});
+
+test("舊版資料庫（沒有 fingerprint／result 欄位）會自動補上", async () => {
+  const db = fakeD1();
+  db.raw.exec(`CREATE TABLE muse_inbox (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}', source TEXT NOT NULL DEFAULT 'muse', created_at INTEGER NOT NULL, acked_at INTEGER)`);
+  db.raw.exec(`INSERT INTO muse_inbox (id, kind, title, created_at) VALUES ('old', 'todo', '舊的', 1)`);
+  env = { DB: db };
+  const { app, muse } = await setup();
+  await tool(muse, "lazytodo_add", { items: [{ title: "新的" }] });
+  const inbox = await (await appGet(app, "/api/inbox")).json();
+  assert.deepEqual(inbox.items.map((i) => i.title), ["舊的", "新的"]);
+});
+
+test("草稿抽屜改名後，摘要照樣算放太久的草稿", () => {
+  const snap = { today: "2026-12-10", draftDrawer: "提示詞", notes: [{ id: "n", title: "舊的", drawer: "提示詞", updated: "2026-12-01T10:00" }, { id: "m", title: "別的", drawer: "草稿", updated: "2026-12-01T10:00" }] };
+  assert.deepEqual(summarize(snap, "week", 0).staleDrafts.map((n) => n.title), ["舊的"]);
+});
+
+test("新欄位檢查：makeTodo、課程設定、花費／器材修改", () => {
+  assert.equal(validateInboxItem({ kind: "note", title: "a", due: "2026-12-20", makeTodo: false }).item.makeTodo, false);
+  assert.equal(validateInboxItem({ kind: "note", title: "a" }).item.makeTodo, undefined);
+  const pe = validateAction({ action: "project_edit", id: "P", classSlots: "1 09:10-12:00 ; 3 13:10-15:00", geminiURL: "https://gemini.google.com/x", termStart: "2027-02-17" });
+  assert.equal(pe.item.classSlots, "1 09:10-12:00;3 13:10-15:00");
+  assert.equal(pe.item.termStart, "2027-02-17");
+  assert.ok(validateAction({ action: "project_edit", id: "P", classSlots: "週一早上" }).error);
+  assert.ok(validateAction({ action: "project_edit", id: "P", geminiURL: "javascript:alert(1)" }).error);
+  assert.equal(validateAction({ action: "expense_edit", id: "E", amount: 150, category: "food" }).item.amount, 150);
+  assert.ok(validateAction({ action: "expense_edit", id: "E", amount: -5 }).error);
+  assert.equal(validateAction({ action: "gear_edit", id: "G", rentPerDay: 0 }).item.rentPerDay, 0);
+  assert.deepEqual(filterSnapshot({ notes: [], archivedNotes: [{ id: "x" }] }, "notes").archivedNotes, [{ id: "x" }]);
 });

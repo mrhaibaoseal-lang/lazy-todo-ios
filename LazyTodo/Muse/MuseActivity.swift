@@ -62,9 +62,57 @@ struct ProjectState: Codable, Equatable {
     var startDate: Date?
     var deadline: Date?
     var finished: Bool
+    // 課程設定（舊紀錄沒有這幾個欄位，所以是選填）
+    var classSlots: String?
+    var geminiURL: String?
+    var termStart: Date?
 
     @MainActor
-    init(_ p: Project) { name = p.name; startDate = p.startDate; deadline = p.deadline; finished = p.finished }
+    init(_ p: Project) {
+        name = p.name; startDate = p.startDate; deadline = p.deadline; finished = p.finished
+        classSlots = p.classSlots; geminiURL = p.geminiURL; termStart = p.termStart
+    }
+}
+
+struct ExpenseState: Codable, Equatable {
+    var id: UUID
+    var amount: Int
+    var title: String
+    var categoryKey: String
+    var date: Date
+    var projectID: UUID?
+    var memo: String
+    var isDeposit: Bool
+    var createdAt: Date
+
+    @MainActor
+    init(_ e: Expense) {
+        id = e.id; amount = e.amount; title = e.title; categoryKey = e.categoryKey; date = e.date
+        projectID = e.projectID; memo = e.memo; isDeposit = e.isDeposit; createdAt = e.createdAt
+    }
+
+    @MainActor
+    func write(to e: Expense) {
+        e.amount = amount; e.title = title; e.categoryKey = categoryKey; e.date = date
+        e.projectID = projectID; e.memo = memo; e.isDeposit = isDeposit
+    }
+}
+
+struct GearState: Codable, Equatable {
+    var id: UUID
+    var name: String
+    var group: String
+    var owned: Bool
+    var defaultOwnership: String
+    var defaultLender: String
+    var rentPerDay: Int
+    var deposit: Int
+
+    @MainActor
+    init(_ g: GearItem) {
+        id = g.id; name = g.name; group = g.group; owned = g.owned; defaultOwnership = g.defaultOwnership
+        defaultLender = g.defaultLender; rentPerDay = g.rentPerDay; deposit = g.deposit
+    }
 }
 
 struct MilestoneState: Codable, Equatable {
@@ -97,6 +145,9 @@ enum MuseUndo: Codable {
     case restoreProject(ProjectState)    // 同上
     case restoreMilestone(MilestoneState)
     case recreateMilestone(MilestoneState)
+    case restoreExpense(ExpenseState)
+    case recreateExpense(ExpenseState)
+    case restoreGear(GearState)
 
     var canUndo: Bool { if case .none = self { return false }; return true }
 }
@@ -196,6 +247,8 @@ enum MuseActivity {
             return true
         case .restoreTodo(let s):
             guard let t = MuseStore.todo(s.id, c), !t.isGone else { return false }
+            // 復原「完成重複待辦」：先走取消完成，順便收回剛產生的下一次
+            if t.isDone && !s.isDone { TodoOps.setDone(t, false, in: c) }
             s.write(to: t, in: c)
             return true
         case .recreateTodo(let s):
@@ -221,6 +274,8 @@ enum MuseActivity {
         case .restoreProject(let s):
             guard let id = targetID, let p = MuseStore.project(id, c) else { return false }
             p.name = s.name; p.startDate = s.startDate; p.deadline = s.deadline; p.finished = s.finished
+            if let v = s.classSlots { p.classSlots = v }
+            if s.classSlots != nil { p.geminiURL = s.geminiURL; p.termStart = s.termStart }
             return true
         case .restoreMilestone(let s):
             guard let m = MuseStore.milestone(s.id, c), !m.isGone else { return false }
@@ -235,6 +290,23 @@ enum MuseActivity {
             m.icon = s.icon; m.templateID = s.templateID
             c.insert(m)
             m.project = p
+            return true
+        case .restoreExpense(let s):
+            guard let e = MuseStore.expense(s.id, c), !e.isGone else { return false }
+            s.write(to: e)
+            return true
+        case .recreateExpense(let s):
+            if MuseStore.expense(s.id, c) != nil { return false }
+            let e = Expense(amount: s.amount, title: s.title)
+            e.id = s.id
+            e.createdAt = s.createdAt
+            c.insert(e)
+            s.write(to: e)
+            return true
+        case .restoreGear(let s):
+            guard let g = MuseStore.gear(s.id, c), !g.isGone else { return false }
+            g.name = s.name; g.group = s.group; g.owned = s.owned; g.defaultOwnership = s.defaultOwnership
+            g.defaultLender = s.defaultLender; g.rentPerDay = s.rentPerDay; g.deposit = s.deposit
             return true
         }
     }

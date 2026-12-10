@@ -313,7 +313,7 @@ struct TodayView: View {
     }
 
     private func openReceipt(_ g: ReceiptGuess, photo: String?) {
-        let buy = notes.filter { $0.drawer?.name == "要買" }
+        let buy = notes.filter { $0.drawer?.hasRole(.shopping) ?? false }
         receiptCard = ReceiptCard(photo: photo, guess: g, matches: ReceiptReader.matches(items: g.items, in: buy), projectID: nil)
     }
 
