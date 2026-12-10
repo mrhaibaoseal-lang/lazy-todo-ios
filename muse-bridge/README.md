@@ -69,6 +69,57 @@ DELETE FROM muse_config;
 
 再打開 `網址/setup` 重新產生；App 和 Muse 都要貼新的。
 
+## 起床 App 解鎖訊號（給 Muse 推今日摘要）
+
+起床 App 掃碼解除鬧鐘後，把「幾點解鎖」送到這個 Worker；Muse 每分鐘來看一次，看到解鎖就推今日摘要。
+程式在 `src/wake.js`，資料表 `muse_wake` 每天一列，只存時間戳（第一次／最後一次解鎖、次數、摘要送出時間），留 14 天。
+
+**一天的分界是台灣時間凌晨 4:00**：凌晨 1 點測試鬧鐘算前一天，Muse 不會半夜推摘要。
+
+### 設定（約 2 分鐘）
+
+1. 瀏覽器打開 `網址/wake/setup` → 貼 LazyTodo 的 **App token**（lta_ 開頭）→ 產生 **起床 token**（ltw_ 開頭，只顯示一次）。
+   起床 token 只能寫解鎖時間，讀不到待辦、筆記；重產會讓舊的失效。
+2. 起床 App → 進階 → 起床訊號（給 Muse）→ 打開開關、貼網址和起床 token → 儲存 → 測試連線（不會記成今天起床）。
+3. 把下面那段貼給 Muse，讓它寫輪詢腳本。Muse 用它原本的 **Muse token**（ltm_ 開頭）。
+
+| 方法 | 路徑 | token | 說明 |
+|---|---|---|---|
+| POST | `/wake/unlock` | 起床 | `{ "unlockedAt": 毫秒數字 或 帶時區的 ISO }`，省略＝現在。同一個時間重送不重複算 |
+| POST | `/wake/ping` | 起床 | 只檢查 token |
+| GET | `/wake/today[?day=YYYY-MM-DD]` | Muse（或 Claude） | 今天解鎖了沒 |
+| POST | `/wake/summary-sent[?day=YYYY-MM-DD]` | Muse（或 Claude） | 標記今天的摘要已送；還沒解鎖回 409 |
+
+MCP 也多一個唯讀工具 `lazytodo_wake_status`（同 `/wake/today` 的內容），在聊天裡問「我今天幾點起床」用。
+
+### 貼給 Muse 的說明
+
+```
+請寫一個早上的背景輪詢腳本，起床解鎖後推今日摘要給我：
+
+- 時間：每天台灣時間 05:00–12:00，每 1 分鐘一次。
+- 讀取：GET {網址}/wake/today
+  標頭：Authorization: Bearer {你的 Muse token，ltm_ 開頭}
+- 回傳範例（時間都是台灣時間 +08:00）：
+  {
+    "day": "2026-12-11",
+    "dayStartsAt": "2026-12-11T04:00:00+08:00",
+    "unlocked": true,
+    "firstUnlockAt": "2026-12-11T07:42:10+08:00",
+    "lastUnlockAt": "2026-12-11T07:42:10+08:00",
+    "unlockCount": 1,
+    "summarySentAt": null,
+    "now": "2026-12-11T07:43:00+08:00"
+  }
+  還沒解鎖時 unlocked 是 false，三個時間是 null。
+- 規則：unlocked 為 true 且 summarySentAt 為 null，才生成並推今日摘要。
+- 推完之後：POST {網址}/wake/summary-sent（同一個標頭），這天就不會再推。
+  就算你的腳本沒記住狀態，靠 summarySentAt 也不會重複推。
+- 「今天」以台灣時間凌晨 4:00 換日，Worker 會自己算，不用帶 day。
+- 401 代表 token 錯，請告訴我；連線失敗下一分鐘再試就好。
+- 這個端點只能讀解鎖時間和標記摘要已送，不能改鬧鐘；起床 App 也不會接受任何指令。
+```
+
 ## 開發
 
 ```bash

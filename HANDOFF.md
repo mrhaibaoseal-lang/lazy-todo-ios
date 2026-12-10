@@ -152,6 +152,15 @@
   - 不要動設定頁的「連接」區段（Muse，`settings.muse`）與同步程式（RootView 回前景）；AI 開關放設定頁獨立「AI」區段。今日頁最上面留給 Muse 收件卡（A1，橋接 PR③），B6 回顧卡放在它下面。
   - 使用者 iPhone 16 Plus，支援本機模型（要開 Apple Intelligence）。
 
+## 起床 App 解鎖訊號（2026-12-11，分支 claude/wake-unlock-signal，PR 待使用者確認合併）
+- 目的：起床 App 解除鬧鐘 → POST 解鎖時間 → Muse 每分鐘輪詢 `/wake/today`，看到解鎖就推今日摘要，推完 `POST /wake/summary-sent`。不另開 Worker。
+- 程式在 `muse-bridge/src/wake.js`；`core.js` 只加四行掛鉤（import、`/wake/*` 路由、`TOOLS.push(...WAKE_TOOLS)`、`callTool` 找不到工具前先問 wake），刻意避開 #26／#28 改到的區塊（已實測和 #28 合併無衝突、測試全過）。
+- 權限：起床 token `ltw_`（`/wake/setup` 用 App token 換，D1 `muse_config.wake_token_hash`）只能寫；讀用 Muse token 或 Claude token（#28 合併後的 `claude_token_hash`）。MCP 唯讀工具 `lazytodo_wake_status`。
+- 資料：`muse_wake` 每天一列，只存時間戳，留 14 天；一天以台灣時間 04:00 換日。
+- 測試：`test/wake.test.js` 7 個。給 Muse 的說明在 `muse-bridge/README.md`「起床 App 解鎖訊號」。
+- 起床 App 端：`mrhaibaoseal-lang/wake-up` 的 `App/UnlockSignal.swift`。
+- 下一步：使用者合併（Worker 自動部署）→ `/wake/setup` 換 token → 起床 App 貼上 → 把 README 那段貼給 Muse → 隔天早上實測。
+
 ## AI 功能實作（2026-12-10，工作串「實作 App 的 AI 功能」，分支 claude/project-thread-9tby0c，PR #24：四段 commit 合成一個 PR，省 CI 等待）
 - 程式在 `LazyTodo/AI/`。`LocalAI.swift`：`AIFeature` 開關（UserDefaults `lazytodo.ai.<功能>`，預設開）、`LocalAI.status`（不可用原因）、`LocalAI.engine(for:)`（關掉或不可用回 nil → 呼叫端退回規則）、`AIEngine` protocol（每個 PR 加方法）、`AppleAIEngine`（`@Generable` 結構化輸出）、`FakeAIEngine`（測試；介面測試用 launch 環境變數 `LAZYTODO_FAKE_AI=1` 開）、`LocalAI.chunks` 長文切段。
 - FoundationModels 用 `-weak_framework` 弱連結（project.yml），部署目標仍 iOS 17。
