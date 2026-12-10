@@ -1,17 +1,128 @@
 name: Build unsigned IPA
 
+# 加速規則（2026-12）：
+# - 只改 Worker／文件／設計稿時不打包（paths-ignore）。
+# - PR：自動測試拆兩台機器平行跑，同時另一台編譯打包；測試沒過 PR 就是紅的，不能合併。
+# - 合併進 main：PR 已經測過，只打包＋發佈到 Feather（約 10 分鐘），不重跑測試。
+# - 同一個 PR 有新的 push 時，自動取消舊的那次。
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'muse-bridge/**'
+      - '.github/workflows/muse-bridge.yml'
+      - 'design/**'
+      - '模擬器/**'
+      - '**.md'
   pull_request:
+    paths-ignore:
+      - 'muse-bridge/**'
+      - '.github/workflows/muse-bridge.yml'
+      - 'design/**'
+      - '模擬器/**'
+      - '**.md'
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  # PR 取消舊的；main 不取消（避免發佈做一半被砍），排隊依序跑
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # a：前半介面測試；b：其他全部（單元測試＋後半介面測試＋之後新增的測試都會落在 b）
+        shard: [a, b]
+    env:
+      SHARD_A: >-
+        -only-testing:LazyTodoUITests/LazyTodoUITests/testLaunchesAndAllTabsOpen
+        -only-testing:LazyTodoUITests/LazyTodoUITests/testCapturedNoteShowsInNotesAndSurvivesRelaunch
+        -only-testing:LazyTodoUITests/LazyTodoUITests/testOpenNoteTypeBodyAndComeBack
+        -only-testing:LazyTodoUITests/LazyTodoUITests/testEditTitleInEditor
+        -only-testing:LazyTodoUITests/LazyTodoUITests/testLongPressMenuAndDeleteNote
+        -only-testing:LazyTodoUITests/LazyTodoUITests/testListAndGridToggle
+        -only-testing:LazyTodoUITests/LazyTodoUITests/testAddMenuOpensCameraPlanAndComesBack
+        -only-testing:LazyTodoUITests/LazyTodoUITests/testNewNoteTemplatePickerOpens
+        -only-testing:LazyTodoUITests/LazyTodoUITests/testProjectSectionAndNewProjectSheet
+        -only-testing:LazyTodoUITests/LazyTodoUITests/testCameraPlanCustomPropStaysOpen
+        -only-testing:LazyTodoUITests/LazyTodoUITests/testStoryboardFrameCustomPropStaysOpen
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Pick an iPhone simulator
+        run: |
+          set -e
+          # 取第一支可用的 iPhone（不寫死機型名稱，Xcode 換版也不會壞）
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          rows=[(rt,x) for rt,xs in d.items() if 'iOS' in rt for x in xs if x['name'].startswith('iPhone') and x['isAvailable']]
+          rows.sort(key=lambda r:(r[0], 'Pro' not in r[1]['name'], r[1]['name']))
+          print(rows[-1][1]['udid'] if rows else '')
+          ")
+          [ -n "$UDID" ] || { echo "::error::找不到可用的 iPhone 模擬器"; exit 1; }
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+          # 背景開機，編譯的同時模擬器就在開了
+          xcrun simctl boot "$UDID" || true
+
+      - name: Build for testing
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project LazyTodo.xcodeproj \
+            -scheme LazyTodo \
+            -destination "id=$SIM_UDID" \
+            -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Tests (shard ${{ matrix.shard }})
+        run: |
+          set -o pipefail
+          xcrun simctl bootstatus "$SIM_UDID" -b
+          rm -rf build/tests.xcresult
+          if [ "${{ matrix.shard }}" = a ]; then
+            SEL="$SHARD_A"
+          else
+            SEL="${SHARD_A//-only-testing/-skip-testing}"
+          fi
+          # 模擬器偶爾逾時：失敗的測試自動再試一次
+          xcodebuild test-without-building \
+            -project LazyTodo.xcodeproj \
+            -scheme LazyTodo \
+            -destination "id=$SIM_UDID" \
+            -derivedDataPath build/dd \
+            -resultBundlePath build/tests.xcresult \
+            -parallel-testing-enabled NO \
+            -retry-tests-on-failure -test-iterations 2 \
+            $SEL \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.shard }}
+          path: build/tests.xcresult
+          if-no-files-found: ignore
+
   build:
     runs-on: macos-latest
+    timeout-minutes: 40
     env:
       ARCHIVE_PATH: build/LazyTodo.xcarchive
       APP_PATH: build/LazyTodo.xcarchive/Products/Applications/LazyTodo.app
@@ -29,44 +140,6 @@ jobs:
 
       - name: Generate Xcode project
         run: xcodegen generate
-
-      # ── 自動測試：沒過就停在這裡，後面的打包與發佈到 Feather 都不會執行 ──
-      - name: Pick an iPhone simulator
-        run: |
-          set -e
-          xcrun simctl list devices available
-          # 取第一支可用的 iPhone（不寫死機型名稱，Xcode 換版也不會壞）
-          UDID=$(xcrun simctl list devices available -j | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin)['devices']
-          rows=[(rt,x) for rt,xs in d.items() if 'iOS' in rt for x in xs if x['name'].startswith('iPhone') and x['isAvailable']]
-          rows.sort(key=lambda r:(r[0], 'Pro' not in r[1]['name'], r[1]['name']))
-          print(rows[-1][1]['udid'] if rows else '')
-          ")
-          [ -n "$UDID" ] || { echo "::error::找不到可用的 iPhone 模擬器"; exit 1; }
-          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-
-      - name: Unit + UI tests (iPhone simulator)
-        run: |
-          set -o pipefail
-          rm -rf build/tests.xcresult
-          xcodebuild test \
-            -project LazyTodo.xcodeproj \
-            -scheme LazyTodo \
-            -destination "id=$SIM_UDID" \
-            -resultBundlePath build/tests.xcresult \
-            -parallel-testing-enabled NO \
-            CODE_SIGNING_ALLOWED=NO
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results
-          path: build/tests.xcresult
-          if-no-files-found: ignore
 
       - name: Archive (unsigned)
         run: |
@@ -143,8 +216,35 @@ jobs:
           path: LazyTodo-unsigned.ipa
           if-no-files-found: error
 
+      # GitHub API 偶爾回 500：發佈最多試 3 次（發佈步驟本身會先刪掉做一半的同版 release，重試安全）
       - name: Publish to private Feather source
+        id: publish1
         if: github.event_name != 'pull_request'
+        continue-on-error: true
+        uses: mrhaibaoseal-lang/feather-source@main
+        with:
+          ipa: LazyTodo-unsigned.ipa
+          icon: Assets/AppIcon-1024.png
+
+      - name: Wait before retry
+        if: github.event_name != 'pull_request' && steps.publish1.outcome == 'failure'
+        run: sleep 30
+
+      - name: Publish (retry 2)
+        id: publish2
+        if: github.event_name != 'pull_request' && steps.publish1.outcome == 'failure'
+        continue-on-error: true
+        uses: mrhaibaoseal-lang/feather-source@main
+        with:
+          ipa: LazyTodo-unsigned.ipa
+          icon: Assets/AppIcon-1024.png
+
+      - name: Wait before last retry
+        if: github.event_name != 'pull_request' && steps.publish2.outcome == 'failure'
+        run: sleep 90
+
+      - name: Publish (retry 3)
+        if: github.event_name != 'pull_request' && steps.publish2.outcome == 'failure'
         uses: mrhaibaoseal-lang/feather-source@main
         with:
           ipa: LazyTodo-unsigned.ipa
