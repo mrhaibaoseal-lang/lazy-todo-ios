@@ -1,0 +1,25 @@
+name: Muse bridge Worker tests
+
+on:
+  push:
+    branches: [main]
+    paths: ["muse-bridge/**", ".github/workflows/muse-bridge.yml"]
+  pull_request:
+    paths: ["muse-bridge/**", ".github/workflows/muse-bridge.yml"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: muse-bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests (Node 內建 SQLite 模擬 D1)
+        run: npm test
+      - name: Bundle check (wrangler dry-run，不會部署)
+        run: npx --yes wrangler@4 deploy --dry-run --outdir /tmp/out

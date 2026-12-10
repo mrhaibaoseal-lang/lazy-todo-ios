@@ -1,0 +1,227 @@
+import Foundation
+import SwiftData
+
+/// 上傳給 Worker 的快照：Muse 用來知道使用者已經有什麼（避免重複、用對名稱），
+/// 每一項都帶 id，Muse 要改東西時（lazytodo_change）用這個 id 指定對象。
+struct MuseSnapshot: Codable {
+    struct Todo: Codable {
+        var id: String
+        var title: String
+        var due: String?
+        var list: String?
+        var flagged: Bool?
+        var notes: String?
+        var repeatRule: String?
+        var subtasks: [String]?
+        var project: String?
+        var doneAt: String?
+    }
+    struct NoteInfo: Codable {
+        var id: String
+        var title: String
+        var drawer: String?
+        var project: String?
+        var updated: String
+        var excerpt: String
+        var pinned: Bool?
+        var due: String?
+    }
+    struct MilestoneInfo: Codable {
+        var id: String
+        var title: String
+        var date: String
+        var done: Bool
+        var tentative: Bool?
+    }
+    struct ProjectInfo: Codable {
+        var id: String
+        var name: String
+        var kind: String
+        var start: String?
+        var deadline: String?
+        var finished: Bool
+        var milestones: [MilestoneInfo]
+        var budget: Int?
+        var spent: Int?
+        var course: String?
+    }
+    /// 未來 30 天要做／要交的（A2）。type：todo／milestone／deadline／start
+    struct UpcomingRow: Codable {
+        var type: String
+        var id: String
+        var title: String
+        var date: String
+        var project: String?
+        var list: String?
+    }
+    struct ExpenseInfo: Codable {
+        var title: String
+        var amount: Int
+        var category: String
+        var date: String
+        var project: String?
+    }
+    struct GearInfoRow: Codable {
+        var name: String
+        var group: String
+        var ownership: String
+    }
+
+    var generatedAt: String
+    var today: String
+    var courses: [String]
+    var gearKits: [String]
+    var monthRemaining: Int?
+    var upcoming: [UpcomingRow]
+    var lists: [String]
+    var drawers: [String]
+    var templates: [String]
+    var projectNames: [String]
+    var todos: [Todo]
+    var doneTodos: [Todo]
+    var notes: [NoteInfo]
+    var projects: [ProjectInfo]
+    var expenses: [ExpenseInfo]
+    var monthSpent: Int
+    var monthBudget: Int?
+    var gear: [GearInfoRow]
+
+    static let maxTodos = 300
+    static let maxNotes = 120
+    static let excerptLength = 1000
+
+    @MainActor
+    static func build(_ context: ModelContext, now: Date = Date()) -> MuseSnapshot {
+        let lists = (try? context.fetch(FetchDescriptor<TodoList>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
+        let drawers = (try? context.fetch(FetchDescriptor<Drawer>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
+        let userTemplates = (try? context.fetch(FetchDescriptor<UserTemplate>())) ?? []
+        let projects = (try? context.fetch(FetchDescriptor<Project>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)]))) ?? []
+
+        var todoFetch = FetchDescriptor<TodoItem>(predicate: #Predicate { !$0.isDone })
+        todoFetch.fetchLimit = maxTodos
+        let todos = ((try? context.fetch(todoFetch)) ?? []).sorted {
+            ($0.dueDate ?? .distantFuture, $0.createdAt) < ($1.dueDate ?? .distantFuture, $1.createdAt)
+        }
+
+        let weekAgo = now.addingTimeInterval(-31 * 86400)   // 摘要的「這個月完成幾件」要用
+        var doneFetch = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.isDone },
+                                                  sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+        doneFetch.fetchLimit = 200
+        let doneTodos = ((try? context.fetch(doneFetch)) ?? []).filter { ($0.doneAt ?? .distantPast) >= weekAgo }.prefix(200)
+
+        let month = SpendStats.monthRange(now)
+        let monthStart = month.start, monthEnd = month.end
+        let expenses = (try? context.fetch(FetchDescriptor<Expense>(
+            predicate: #Predicate { $0.date >= monthStart && $0.date < monthEnd },
+            sortBy: [SortDescriptor(\.date, order: .reverse)]))) ?? []
+        let gear = (try? context.fetch(FetchDescriptor<GearItem>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
+        let projectName: (UUID?) -> String? = { id in id.flatMap { pid in projects.first { $0.id == pid }?.name } }
+        let kits = (try? context.fetch(FetchDescriptor<GearKit>())) ?? []
+        let allExpenses = (try? context.fetch(FetchDescriptor<Expense>(predicate: #Predicate { $0.projectID != nil && !$0.isDeposit }))) ?? []
+        var spentByProject: [UUID: Int] = [:]
+        for e in allExpenses { if let p = e.projectID { spentByProject[p, default: 0] += e.amount } }
+        let monthSpent = expenses.filter { !$0.isDeposit }.reduce(0) { $0 + $1.amount }
+        let budget = MoneySettings.monthlyBudget
+
+        // 未來 30 天（含今天、也含逾期未完成的待辦）
+        let cal = Calendar.current
+        let today0 = cal.startOfDay(for: now)
+        let horizon = cal.date(byAdding: .day, value: 31, to: today0) ?? now
+        var upcoming: [(Date, UpcomingRow)] = []
+        for t in todos {
+            guard let d = t.dueDate, d < horizon else { continue }
+            upcoming.append((d, UpcomingRow(type: "todo", id: t.id.uuidString, title: t.title,
+                                            date: MuseDate.format(d, hasTime: t.hasTime), project: projectName(t.projectID), list: t.list?.name)))
+        }
+        for p in projects where !p.finished {
+            for m in p.liveMilestones where !m.done && m.date >= today0 && m.date < horizon {
+                upcoming.append((m.date, UpcomingRow(type: "milestone", id: m.id.uuidString, title: m.title,
+                                                     date: MuseDate.format(m.date, hasTime: m.hasTime), project: p.name)))
+            }
+            if let d = p.deadline, d >= today0, d < horizon {
+                upcoming.append((d, UpcomingRow(type: "deadline", id: p.id.uuidString, title: "\(p.name) \(p.deadlineLabel)",
+                                                date: MuseDate.format(d, hasTime: false), project: p.name)))
+            }
+            if let d = p.startDate, d >= today0, d < horizon {
+                upcoming.append((d, UpcomingRow(type: "start", id: p.id.uuidString, title: "\(p.name) \(p.startLabel)",
+                                                date: MuseDate.format(d, hasTime: false), project: p.name)))
+            }
+        }
+        upcoming.sort { $0.0 < $1.0 }
+
+        var noteFetch = FetchDescriptor<Note>(predicate: #Predicate { !$0.archived },
+                                              sortBy: [SortDescriptor(\.updatedAt, order: .reverse)])
+        noteFetch.fetchLimit = maxNotes
+        let notes = (try? context.fetch(noteFetch)) ?? []
+
+        let noteRows: [NoteInfo] = notes.map { n in
+                NoteInfo(id: n.id.uuidString,
+                         title: n.headline,
+                         drawer: n.drawer?.name,
+                         project: n.project?.name,
+                         updated: MuseDate.format(n.updatedAt, hasTime: true),
+                         excerpt: String(n.bodyText.prefix(excerptLength)),
+                         pinned: n.pinned ? true : nil,
+                         due: n.dueDate.map { MuseDate.format($0, hasTime: false) })
+        }
+        let projectRows: [ProjectInfo] = projects.map { p in
+                ProjectInfo(id: p.id.uuidString,
+                            name: p.name,
+                            kind: p.kindRaw,
+                            start: p.startDate.map { MuseDate.format($0, hasTime: false) },
+                            deadline: p.deadline.map { MuseDate.format($0, hasTime: false) },
+                            finished: p.finished,
+                            milestones: p.sortedMilestones.map {
+                                MilestoneInfo(id: $0.id.uuidString,
+                                              title: $0.title, date: MuseDate.format($0.date, hasTime: $0.hasTime),
+                                              done: $0.done, tentative: $0.tentative ? true : nil)
+                            },
+                            budget: p.budget,
+                            spent: spentByProject[p.id],
+                            course: projectName(p.courseID))
+        }
+        let expenseRows: [ExpenseInfo] = expenses.prefix(200).map { e in
+                ExpenseInfo(title: e.title, amount: e.amount, category: e.categoryKey,
+                            date: MuseDate.format(e.date, hasTime: false), project: projectName(e.projectID))
+            }
+        let todoRows: [Todo] = todos.map { todoRow($0, projectName: projectName) }
+        let doneRows: [Todo] = doneTodos.map { todoRow($0, projectName: projectName) }
+        let gearRows: [GearInfoRow] = gear.map { GearInfoRow(name: $0.name, group: $0.group, ownership: $0.defaultOwnership) }
+
+        let iso = ISO8601DateFormatter()
+        return MuseSnapshot(
+            generatedAt: iso.string(from: now),
+            today: MuseDate.format(now, hasTime: false),
+            courses: projects.filter { $0.kind == .course }.map(\.name),
+            gearKits: kits.map(\.name),
+            monthRemaining: budget > 0 ? budget - monthSpent : nil,
+            upcoming: upcoming.map { $0.1 },
+            lists: lists.map(\.name),
+            drawers: drawers.map(\.name),
+            templates: NoteTemplate.all.map(\.name) + userTemplates.map(\.name),
+            projectNames: projects.filter { !$0.finished }.map(\.name),
+            todos: todoRows,
+            doneTodos: doneRows,
+            notes: noteRows,
+            projects: projectRows,
+            expenses: expenseRows,
+            monthSpent: monthSpent,
+            monthBudget: budget > 0 ? budget : nil,
+            gear: gearRows
+        )
+    }
+
+    private static func todoRow(_ t: TodoItem, projectName: (UUID?) -> String?) -> Todo {
+        let subs = t.subtasks.map { ($0.done ? "✓ " : "") + $0.title }
+        return Todo(id: t.id.uuidString,
+                    title: t.title,
+                    due: t.dueDate.map { MuseDate.format($0, hasTime: t.hasTime) },
+                    list: t.list?.name,
+                    flagged: t.isFlagged ? true : nil,
+                    notes: t.notes.isEmpty ? nil : String(t.notes.prefix(300)),
+                    repeatRule: t.repeatRule == "none" ? nil : t.repeatRule,
+                    subtasks: subs.isEmpty ? nil : subs,
+                    project: projectName(t.projectID),
+                    doneAt: t.doneAt.map { MuseDate.format($0, hasTime: true) })
+    }
+}

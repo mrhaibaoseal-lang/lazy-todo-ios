@@ -117,6 +117,25 @@
 ## 建議模型
 - 一般功能開發 Sonnet；CI 卡關或架構問題用 Opus。
 
+## Muse 橋接（2026-12-10，PR #22 Worker＋PR② App）
+- Muse＝Meta 的 Muse AI。使用者沒有書面規格，要「Muse 能用 App 的所有東西」（學校、拍片攝影、生活）。設計：
+  - **Worker** `muse-bridge/`（名稱 `lazytodo-muse`，Workers Builds 連 repo，Root directory `muse-bridge`，D1 `lazytodo`，表 `muse_*` 第一次請求自動建）。部署與接法見 `muse-bridge/README.md`。
+  - **Muse → Worker**：MCP（streamable HTTP，無狀態 JSON-RPC）`/mcp`，Bearer Muse token；Muse 不能填標頭時用 `/mcp/<token>`。工具：`lazytodo_add`（todo／note／checklist／project／expense／template／gear／todolist／drawer）、`lazytodo_change`（12 種修改動作，用快照裡的 id）、`lazytodo_read_snapshot`、`lazytodo_inbox_status`。
+  - **所有寫入都進 D1 收件匣**，App 回前景時 `GET /api/inbox` → 套用 → `POST /api/ack`，再 `PUT /api/snapshot` 上傳快照（未完成待辦、7 天內完成、最近 120 則筆記摘要、專案＋里程碑、本月花費、器材庫、各種名稱，全部帶 id）。
+  - token：`/setup` 產生一次（`lta_` App、`ltm_` Muse），D1 只存 SHA-256。App token 存 iPhone Keychain。repo、GitHub Secrets 都沒有 token。
+- **App**（`LazyTodo/Muse/`）：`MuseInbox.swift`（收件匣模型、`MuseDate` 台灣牆上時間、`MarkdownBlocks` 簡單 Markdown→區塊）、`MuseApply.swift`（新增與修改動作）、`MuseSnapshot.swift`、`MuseSync.swift`（Keychain、HTTP、同步流程；ack 失敗時用 `lazytodo.muse.appliedPendingAck` 防重複）、`MuseSettingsView.swift`（設定 → 連接 → Muse AI 連接）。`RootView` 回前景時同步（30 秒內不重複）。
+- 名稱比對：完全相同 → 互相包含；待辦清單找不到就新建，抽屜／專案找不到就不放（筆記會自動猜抽屜）。找不到 id 的修改動作直接略過並 ack。
+- 測試：`muse-bridge/test`（Node 內建 SQLite 模擬 D1，CI `muse-bridge.yml`）；`LazyTodoTests/MuseBridgeTests.swift`；介面測試 `testMuseSettingsOpens`。
+- 沒驗證／限制：Muse 自訂連接器實際接法（資料來源說 Muse 只在美國、加拿大提供；驗證方式有說 OAuth 有說 Bearer，我們沒做 OAuth）；Muse 不能上傳照片／PDF；刪里程碑不會刪 iPhone 行事曆事件；收起來的筆記不在快照裡（Muse 看不到就不能拿出來）。
+- **AI 功能 A 線（工作串「規劃 App 的 AI 功能」交辦，草稿 https://claude.ai/artifact/TDxcNZpe5MbiRV1gPVHRDb ）**：
+  - A1 今日頁最上面 `MuseRecentCard`：「Muse 剛幫你加了 N 件」，每行標種類、可逐件復原，右上收起，24 小時後消失。紀錄在 `MuseActivity`（UserDefaults `lazytodo.muse.activity`）；復原資訊 `MuseUndo`（新增→刪掉；修改→還原舊值；刪待辦→重建；刪筆記→從最近刪除救回；刪里程碑→重建）。限制：完成重複待辦後復原，已產生的下一次不會刪。
+  - A2 快照加 `today`、`monthRemaining`、專案 `budget`／`spent`／`course`、`upcoming`（未來 30 天待辦、里程碑、期限、開始日）、`courses`、`gearKits`，完成的待辦保留 31 天。
+  - A3 讀信更新：不用程式，README 有用法。
+  - A4 `kind=project` 可帶 `template`（建一則範本筆記）、`gearKit`（從套組產生器材單筆記）、`budget`。
+  - A5 note／checklist／todo 的 `projectName` 等同 `project`。
+  - A6 Worker 工具 `lazytodo_summary(period: week|month)`（`summarize()` 純函式，從快照算）。
+- 之後可做：OAuth（如果 Muse 只收 OAuth）、推播（現在要打開 App 才生效）。
+
 - **2026-12-10 AI 功能規劃定案（全部要做）**：規格在 `正式版計畫.md` 最後一節「AI 功能」，草稿 https://claude.ai/artifact/TDxcNZpe5MbiRV1gPVHRDb （原始檔 `design/ai-features/`）。
   - A 線（Muse）交給 Muse 橋接工作串（PR #22 那條），這裡不重做。
   - B（iOS 26 Foundation Models 本機模型，不可用時退回規則）＋C（交給 Gemini 等再貼回，和課堂筆記 L3／L4 共用 `MarkdownImporter`／提示詞庫）分 4 個 PR，見規格最後「建議拆 PR」。

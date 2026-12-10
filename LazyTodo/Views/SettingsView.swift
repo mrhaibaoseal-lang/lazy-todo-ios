@@ -56,6 +56,24 @@ struct SettingsView: View {
                 AISettingsSection()
 
                 Section {
+                    NavigationLink {
+                        MuseSettingsView()
+                    } label: {
+                        HStack {
+                            Label("Muse AI 連接", systemImage: "sparkles")
+                            Spacer()
+                            Text(MuseSync.shared.isConnected ? "已連接" : "未連接")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.muse")
+                } header: {
+                    Text("連接")
+                } footer: {
+                    Text("讓 Meta 的 Muse AI 幫你寫進待辦、筆記、清單、專案。")
+                }
+
+                Section {
                     Button {
                         exporting = true
                         // 讓「匯出中」先畫出來再做

@@ -34,8 +34,11 @@ struct RootView: View {
             }
             if phase == .active {
                 Task { await Capture.finishPendingPDFOCR(in: context) }
+                // Muse 橋接：收件匣拉下來套用＋ack，再上傳唯讀快照（沒連接就什麼都不做）
+                Task { await MuseSync.shared.sync(context: context) }
             }
         }
+        .task { await MuseSync.shared.sync(context: context) }
         .sheet(item: $openedNote) { NoteDetailSheet(note: $0) }
         .sheet(item: $openedTodo) { TodoDetailSheet(todo: $0) }
         .sheet(item: $openedProject) { p in NavigationStack { ProjectDetailView(project: p) }.preferredColorScheme(.dark) }

@@ -37,6 +37,13 @@ struct TodayView: View {
     @State private var aiPaste: HandoffRecord?
     @State private var pasteBack: PasteBackItem?
     @EnvironmentObject private var router: AppRouter
+    @ObservedObject private var muse = MuseSync.shared
+
+    /// 讀 activityTick 讓 Muse 有新動作、復原、收起時重畫。
+    private var museHasRecent: Bool {
+        _ = muse.activityTick
+        return !MuseActivity.visible().isEmpty
+    }
 
     private static let clipKey = "lazytodo.lastClipCount"
 
@@ -63,6 +70,7 @@ struct TodayView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
+                    if museHasRecent { MuseRecentCard() }
                     if let w = Persistence.warning {
                         Label(w, systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote.weight(.semibold))
