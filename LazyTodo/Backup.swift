@@ -392,6 +392,11 @@ enum NoteTrash {
         for t in trashedOthers { used.formUnion(t.note.files) }
         for f in e.note.files where !used.contains(f) { PhotoStore.delete(f) }
         if let p = e.note.pdfFileName, !others.contains(where: { $0.pdfFileName == p }) { PDFStore.delete(p) }
+        // 課堂錄音
+        if let d = e.note.blocksData, let bs = try? JSONDecoder().decode([Block].self, from: d) {
+            let usedAudio = Set(others.flatMap { AudioStore.files(in: $0.blocksOrLegacy) })
+            for f in AudioStore.files(in: bs) where !usedAudio.contains(f) { AudioStore.delete(f) }
+        }
         remove(e.id)
     }
 

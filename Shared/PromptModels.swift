@@ -69,8 +69,11 @@ enum PromptDefaults {
 
     static let specs: [Spec] = [
         Spec(key: "class", name: "整理成課堂筆記", scope: "class", body: """
-        幫我做成課堂筆記：用 Markdown，# 標題、## 重點小節、條列重點。
-        最後另外列「## 作業／考試」，每項寫上日期（寫成 M/D）。
+        幫我做成課堂筆記，用繁體中文、Markdown：
+        - 「# 」標題寫這堂課的主題
+        - 「## 」分小節，條列重點；每一點後面標錄音的時間 [分:秒]，例如 [12:34]
+        - 我標 ★ 的時間點是老師講的重點，要特別整理
+        - 最後固定一段「## 作業與考試」，每行寫成「- 項目｜M/D｜補充」，沒有就寫「無」
 
         課名：{專案}
         日期：{日期}
@@ -108,6 +111,7 @@ enum PromptDefaults {
     /// 第一次用時放進內建提示詞（之後使用者刪掉的不會再長回來）。
     @MainActor
     static func seedIfNeeded(_ ctx: ModelContext) {
+        upgradeClassPrompt(ctx)
         guard !UserDefaults.standard.bool(forKey: seededKey) else { return }
         let existing = Set(((try? ctx.fetch(FetchDescriptor<PromptTemplate>())) ?? []).compactMap(\.builtinKey))
         for (i, s) in specs.enumerated() where !existing.contains(s.key) {
@@ -115,5 +119,29 @@ enum PromptDefaults {
         }
         try? ctx.save()
         UserDefaults.standard.set(true, forKey: seededKey)
+    }
+
+    /// 第一版「整理成課堂筆記」（使用者沒改過的話）換成新版：帶 [分:秒] 時間標籤、固定「## 作業與考試」格式，貼回時才抓得到日期。
+    static let oldClassBody = """
+    幫我做成課堂筆記：用 Markdown，# 標題、## 重點小節、條列重點。
+    最後另外列「## 作業／考試」，每項寫上日期（寫成 M/D）。
+
+    課名：{專案}
+    日期：{日期}
+
+    {內容}
+    """
+
+    @MainActor
+    static func upgradeClassPrompt(_ ctx: ModelContext) {
+        let key = "lazytodo.prompts.classV2"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        guard let spec = specs.first(where: { $0.key == "class" }) else { return }
+        let all = (try? ctx.fetch(FetchDescriptor<PromptTemplate>())) ?? []
+        for p in all where p.builtinKey == "class" && p.body.trimmingCharacters(in: .whitespacesAndNewlines) == oldClassBody {
+            p.body = spec.body
+        }
+        try? ctx.save()
     }
 }

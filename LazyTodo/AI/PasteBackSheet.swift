@@ -14,6 +14,8 @@ struct PasteBackSheet: View {
     var existingGear: Set<String> = []
     /// 要放進筆記的區塊（呼叫端決定放哪：開著的編輯器、或直接改筆記）
     var onAppend: ([Block]) -> Void
+    /// 課堂筆記：放在最上面（錄音下面、原本的時間軸上面）
+    var onPrepend: (([Block]) -> Void)? = nil
 
     @State private var plan = ReplyPlan()
     @State private var useTodos = true
@@ -23,6 +25,13 @@ struct PasteBackSheet: View {
     @State private var useGear = true
     @State private var useRest = true
     @State private var loaded = false
+    // 課堂整理（L4）
+    @State private var dues: [ClassDue] = []
+    @State private var useDues = true
+    @State private var examExtras = true
+    @State private var atTop = true
+
+    private var isClass: Bool { record.isClass == true }
 
     private var newGear: [String] {
         plan.gear.filter { !existingGear.contains($0.lowercased()) }
@@ -36,6 +45,12 @@ struct PasteBackSheet: View {
                         .font(.caption).foregroundStyle(Theme.secondary).lineLimit(6)
                 } header: {
                     Text("要放進《\(record.title)》嗎？")
+                }
+                if isClass && !dues.isEmpty { duesSection }
+                if isClass && onPrepend != nil {
+                    Section {
+                        Toggle(isOn: $atTop) { Label("放在最上面（原本的時間軸留在下面）", systemImage: "arrow.up.to.line") }.tint(.orange)
+                    }
                 }
                 Section("看出來的東西") {
                     if !plan.todos.isEmpty { row($useTodos, "有日期的 \(plan.todos.count) 件 → 待辦", "calendar.badge.plus") }
@@ -71,10 +86,43 @@ struct PasteBackSheet: View {
                 guard !loaded else { return }
                 loaded = true
                 plan = ReplyPlan.make(text, gearMode: record.gearMode)
+                if isClass {
+                    dues = ClassReply.dues(text)
+                    // 作業與考試那段已經抓成待辦，其他有日期的行就不再重複建
+                    if !dues.isEmpty { plan.todos = [] }
+                }
             }
         }
         .presentationDetents([.medium, .large])
         .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder private var duesSection: some View {
+        Section {
+            Toggle(isOn: $useDues) { Label("作業與考試 \(dues.count) 件 → 待辦（清單「學校」）", systemImage: "calendar.badge.plus") }
+                .tint(.orange)
+            if useDues {
+                ForEach(dues) { d in
+                    HStack {
+                        if d.isExam { Text("考試").font(.caption2.weight(.bold)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.red.opacity(0.3), in: Capsule()) }
+                        Text(d.title).font(.footnote)
+                        Spacer()
+                        Text(DateText.md(d.date)).font(.footnote.monospacedDigit()).foregroundStyle(Theme.secondary)
+                    }
+                }
+                if dues.contains(where: \.isExam) {
+                    Toggle(isOn: $examExtras) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("考試：加「考前 3 天複習」")
+                            Text("前 7 天、前 1 天提醒，也加到課程的日期表").font(.caption).foregroundStyle(Theme.secondary)
+                        }
+                    }
+                    .tint(.orange)
+                }
+            }
+        } header: {
+            Text("作業與考試")
+        }
     }
 
     private func row(_ on: Binding<Bool>, _ title: String, _ icon: String) -> some View {
@@ -112,8 +160,12 @@ struct PasteBackSheet: View {
         if !body.isEmpty {
             let f = DateFormatter()
             f.dateFormat = "M/d"
-            bs = [Block(.h2, text: "AI 回覆・\(f.string(from: Date()))")] + body
-            onAppend(bs)
+            bs = [Block(.h2, text: (isClass ? "AI 整理・" : "AI 回覆・") + f.string(from: Date()))] + body
+            if isClass && atTop, let pre = onPrepend {
+                pre(bs + [Block(.divider)])
+            } else {
+                onAppend(bs)
+            }
         }
         var made = 0
         if useTodos {
@@ -122,6 +174,9 @@ struct PasteBackSheet: View {
                 c.url = t.when
                 if NoteTidy.addTodo(c, noteID: record.noteID, in: context) != nil { made += 1 }
             }
+        }
+        if isClass && useDues {
+            made += ClassReply.save(dues, courseID: record.projectID, noteID: record.noteID, examExtras: examExtras, in: context)
         }
         if useShots, !plan.shotTables.isEmpty {
             let n = Note(text: record.title + " 分鏡表")
@@ -142,12 +197,13 @@ struct PasteBackSheet: View {
 /// 不在編輯器裡（今日頁、專案頁）時，把區塊加到筆記最下面；交給的是專案就另開一則筆記。
 enum PasteBackTarget {
     @MainActor
-    static func append(_ blocks: [Block], record: HandoffRecord, in ctx: ModelContext) {
+    static func append(_ blocks: [Block], record: HandoffRecord, atTop: Bool = false, in ctx: ModelContext) {
         if let nid = record.noteID,
            let note = (try? ctx.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.id == nid })))?.first, !note.isGone,
            note.kindRaw != "pdf" {
             // 原本的內容不動，接在最下面（PDF 筆記不改，另開一則）
-            note.blocks = note.blocksOrLegacy + blocks
+            let old = note.blocksOrLegacy
+            note.blocks = atTop ? insertAtTop(blocks, into: old) : old + blocks
             note.text += "\n" + blocks.plainText
             note.updatedAt = Date()
         } else {
@@ -159,6 +215,14 @@ enum PasteBackTarget {
             ctx.insert(n)
         }
         try? ctx.save()
+    }
+
+    /// 放在最上面：錄音區塊後面（播放器留在最上面）。
+    static func insertAtTop(_ new: [Block], into old: [Block]) -> [Block] {
+        var out = old
+        let i = (old.lastIndex { $0.type == .audio }).map { $0 + 1 } ?? 0
+        out.insert(contentsOf: new, at: i)
+        return out
     }
 
     static func existingGear(noteID: UUID?, in ctx: ModelContext) -> Set<String> {

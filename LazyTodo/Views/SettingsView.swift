@@ -51,6 +51,7 @@ struct SettingsView: View {
                     LabeledContent("筆記", value: "\(notes.count) 則")
                     LabeledContent("待辦", value: "\(todos.count) 筆")
                     LabeledContent("照片用量", value: ByteCountFormatter.string(fromByteCount: Int64(PhotoStore.totalBytes()), countStyle: .file))
+                    LabeledContent("上課錄音用量", value: ByteCountFormatter.string(fromByteCount: Int64(AudioStore.totalBytes()), countStyle: .file))
                 }
 
                 AISettingsSection()

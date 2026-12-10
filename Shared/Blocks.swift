@@ -5,6 +5,7 @@ enum BlockType: String, Codable, CaseIterable {
     case h1, h2, text, todo, bullet, toggle, callout, table, link, subpage, noteRef, divider, image, icon, cameraPlan, storyboard
     case gear                     // 器材單一行
     case aiSummary                // AI 整理結果（放筆記最上面；body＝內容，children＝抓到的待辦）
+    case audio                    // 課堂錄音（url＝App Group Audio/ 裡的檔名；audioMarks＝簡報／重點的時間）
     case scene, action, character, dialogue, transition
 }
 
@@ -36,6 +37,10 @@ struct Block: Codable, Identifiable, Equatable {
     var expenseID: UUID? = nil        // 勾掉後記的那筆支出
     var categoryKey: String? = nil    // 支出分類（ExpenseCategory）
     var gear: GearInfo? = nil         // 器材單一行（.gear 區塊）
+    // 課堂錄音（.audio 區塊）
+    var audioMarks: [ClassMark]? = nil
+    var duration: Double? = nil       // 秒
+    var week: Int? = nil              // 學期第幾週（檔名用）
 
     init(_ type: BlockType = .text, text: String = "") {
         self.type = type
@@ -62,8 +67,10 @@ extension Array where Element == Block {
     var plainText: String {
         let parts: [String] = compactMap { b in
             switch b.type {
-            case .divider, .noteRef, .icon:
+            case .divider, .noteRef, .icon, .audio:
                 return nil
+            case .image:
+                return [b.text, b.body].filter { !$0.isEmpty }.joined(separator: "\n")
             case .table:
                 return b.rows.map { $0.joined(separator: " | ") }.joined(separator: "\n")
             case .toggle, .aiSummary:
@@ -110,7 +117,7 @@ extension Note {
             if !real.isEmpty { return false }
         }
         return !bs.contains { b in
-            b.photo != nil || b.type == .icon
+            b.photo != nil || b.type == .icon || b.type == .audio
             || !(b.plan?.items.isEmpty ?? true) || !(b.plan?.strokes.isEmpty ?? true)
             || (b.frames ?? []).contains { !$0.plan.items.isEmpty || !$0.plan.strokes.isEmpty || !$0.caption.isEmpty }
             || !b.children.isEmpty || b.refID != nil || !b.rows.flatMap { $0 }.allSatisfy { $0.isEmpty }

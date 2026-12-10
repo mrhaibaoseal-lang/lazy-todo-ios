@@ -8,6 +8,8 @@ struct RootView: View {
     @State private var openedNote: Note?
     @State private var openedTodo: TodoItem?
     @State private var openedProject: Project?
+    @State private var classNote: Note?
+    @ObservedObject private var rec = ClassRecorder.shared
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -39,6 +41,13 @@ struct RootView: View {
             }
         }
         .task { await MuseSync.shared.sync(context: context) }
+        .fullScreenCover(isPresented: $rec.showUI) {
+            ClassFlowView(preselect: rec.preselectCourse) { note in
+                // 下課：等課堂畫面收起來，再打開剛建好的筆記
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { classNote = note }
+            }
+        }
+        .fullScreenCover(item: $classNote) { NoteEditorView(note: $0) }
         .sheet(item: $openedNote) { NoteDetailSheet(note: $0) }
         .sheet(item: $openedTodo) { TodoDetailSheet(todo: $0) }
         .sheet(item: $openedProject) { p in NavigationStack { ProjectDetailView(project: p) }.preferredColorScheme(.dark) }
@@ -86,6 +95,9 @@ struct RootView: View {
             router.tab = AppRouter.todos
         case "calendar":
             router.tab = AppRouter.calendar
+        case "class":
+            // lazytodo://class（控制中心、捷徑）、lazytodo://class/camera（動態島「拍簡報」）
+            rec.open(camera: url.lastPathComponent == "camera")
         case "note":
             if let id = UUID(uuidString: url.lastPathComponent) {
                 router.tab = AppRouter.notes

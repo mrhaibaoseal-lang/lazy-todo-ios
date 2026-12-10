@@ -4,6 +4,7 @@ import SwiftUI
 /// 和「連接」（Muse）是不同區段，這裡不碰 Muse。
 struct AISettingsSection: View {
     @State private var status = LocalAI.status
+    @State private var speechSupport = "檢查中…"
     @State private var toggles: [AIFeature: Bool] = Dictionary(uniqueKeysWithValues: AIFeature.allCases.map { ($0, $0.isOn) })
 
     var body: some View {
@@ -29,12 +30,15 @@ struct AISettingsSection: View {
                 .tint(.orange)
             }
             AIExtraLinks()
+            LabeledContent("課堂錄音本機轉文字（繁中）", value: speechSupport)
+                .font(.footnote)
         } header: {
             Text("AI")
         } footer: {
             Text("本機 AI 全部在手機上跑（Apple 模型），不用網路、不花錢、不上傳。「交給 AI」是把內容複製給 Gemini 等 App，回覆複製回來再幫你拆好。AI 產生的東西都會先給你確認才存，原文不會被改掉。")
         }
         .onAppear { status = LocalAI.status }
+        .task { speechSupport = await ClassTranscriber.supportText() }
     }
 }
 

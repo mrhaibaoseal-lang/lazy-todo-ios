@@ -70,6 +70,7 @@ struct TodayView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
+                    ClassActiveBanner { ClassRecorder.shared.open() }
                     if museHasRecent { MuseRecentCard() }
                     if let w = Persistence.warning {
                         Label(w, systemImage: "exclamationmark.triangle.fill")
@@ -135,6 +136,9 @@ struct TodayView: View {
                            existingGear: PasteBackTarget.existingGear(noteID: item.record.noteID, in: context)) { blocks in
                 PasteBackTarget.append(blocks, record: item.record, in: context)
                 showPlainToast("放進《\(item.record.title)》了")
+            } onPrepend: { blocks in
+                PasteBackTarget.append(blocks, record: item.record, atTop: true, in: context)
+                showPlainToast("放進《\(item.record.title)》了")
             }
         }
         .sheet(item: $editSpend) { d in
@@ -185,6 +189,16 @@ struct TodayView: View {
                     .foregroundStyle(.white)
             }
             Spacer()
+            Button { ClassRecorder.shared.open() } label: {
+                Image(systemName: "graduationcap.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 40, height: 40)
+                    .glass(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("上課")
+            .accessibilityIdentifier("today.class")
             Button { showSearch = true } label: {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 18, weight: .semibold))

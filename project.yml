@@ -24,6 +24,7 @@ targets:
     sources:
       - path: LazyTodo
       - path: Shared
+      - path: ClassShared
       - path: Assets/Icons.xcassets
       - path: Assets/AppIcons.xcassets
     settings:
@@ -53,6 +54,7 @@ targets:
     sources:
       - path: LazyTodoWidget
       - path: Shared
+      - path: ClassShared
       - path: Assets/Icons.xcassets
     settings:
       base:

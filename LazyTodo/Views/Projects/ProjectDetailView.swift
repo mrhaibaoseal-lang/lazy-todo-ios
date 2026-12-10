@@ -25,6 +25,8 @@ struct ProjectDetailView: View {
     @State private var importing = false
     @State private var editingMilestone: Milestone?
     @State private var addingMilestone = false
+    @State private var showClass = false
+    @Environment(\.openURL) private var openLink
 
     var body: some View {
         if project.isGone {
@@ -41,6 +43,7 @@ struct ProjectDetailView: View {
                     header
                     parentLabel
                     summaryCard
+                    if project.kind == .course { courseActions }
                     ProjectBudgetCard(project: project)
                     timeline
                     noteSections
@@ -114,6 +117,8 @@ struct ProjectDetailView: View {
             PasteBackSheet(record: item.record, text: item.text,
                            existingGear: PasteBackTarget.existingGear(noteID: item.record.noteID, in: context)) { blocks in
                 PasteBackTarget.append(blocks, record: item.record, in: context)
+            } onPrepend: { blocks in
+                PasteBackTarget.append(blocks, record: item.record, atTop: true, in: context)
             }
         }
         .onChange(of: aiScenePhase) { _, phase in
@@ -122,6 +127,11 @@ struct ProjectDetailView: View {
             if !text.isEmpty { pasteBack = PasteBackItem(record: r, text: text) }
         }
         .fullScreenCover(item: $editingNote) { NoteEditorView(note: $0) }
+        .fullScreenCover(isPresented: $showClass) {
+            ClassFlowView(preselect: project.id) { n in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { editingNote = n }
+            }
+        }
         .sheet(item: $viewingNote) { NoteDetailSheet(note: $0) }
         .sheet(item: $editingMilestone) { MilestoneEditSheet(project: project, milestone: $0) }
         .sheet(isPresented: $addingMilestone) { MilestoneEditSheet(project: project, milestone: nil) }
@@ -332,6 +342,32 @@ struct ProjectDetailView: View {
     }
 
     /// PDF 用檢視器開，其他筆記用編輯器開。
+    /// 課程：上課（背景錄音）、打開這門課的 Gemini 筆記本。
+    private var courseActions: some View {
+        HStack(spacing: 10) {
+            Button { showClass = true } label: {
+                Label(ClassRecorder.shared.session != nil ? "回到課堂" : "上課（錄音）", systemImage: "graduationcap.fill")
+                    .font(.subheadline.weight(.bold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Color.orange, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .foregroundStyle(.black)
+            }
+            .accessibilityIdentifier("project.class")
+            if let s = project.geminiURL, let u = URL(string: s) {
+                Button { openLink(u) } label: {
+                    Label("Gemini 筆記本", systemImage: "sparkle")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .glass(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     private func open(_ n: Note) {
         if n.kindRaw == "pdf" || n.kindRaw == "url" { viewingNote = n } else { editingNote = n }
     }

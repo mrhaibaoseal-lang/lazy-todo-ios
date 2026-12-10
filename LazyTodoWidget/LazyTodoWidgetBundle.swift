@@ -10,8 +10,10 @@ struct LazyTodoWidgetBundle: WidgetBundle {
         TodayWidget()
         LatestNotesWidget()
         QuickAddWidget()
+        ClassLiveActivity()
         if #available(iOS 18.0, *) {
             QuickAddControl()
+            ClassControl()
         }
     }
 }

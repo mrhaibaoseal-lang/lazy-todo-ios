@@ -25,6 +25,19 @@ struct QuickNoteIntent: AppIntent {
     }
 }
 
+/// 「上課」：打開課堂模式（選課 → 開始錄音）。可以綁動作按鈕。
+struct StartClassIntent: AppIntent {
+    static var title: LocalizedStringResource = "上課"
+    static var description = IntentDescription("打開懶人待辦的課堂模式：背景錄音、拍簡報、標重點。")
+    static var openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        ClassRecorder.shared.open()
+        return .result()
+    }
+}
+
 struct LazyTodoShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -32,6 +45,18 @@ struct LazyTodoShortcuts: AppShortcutsProvider {
             phrases: ["用 \(.applicationName) 記一筆"],
             shortTitle: "記一筆",
             systemImageName: "square.and.pencil"
+        )
+        AppShortcut(
+            intent: StartClassIntent(),
+            phrases: ["用 \(.applicationName) 上課"],
+            shortTitle: "上課",
+            systemImageName: "graduationcap"
+        )
+        AppShortcut(
+            intent: ClassStarIntent(),
+            phrases: ["用 \(.applicationName) 標重點"],
+            shortTitle: "上課標重點",
+            systemImageName: "star"
         )
     }
 }

@@ -55,7 +55,13 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>把你說的話轉成文字放進輸入框（盡量在手機上辨識）</string>
 	<key>NSCameraUsageDescription</key>
-	<string>拍一張照片當作圖示</string>
+	<string>上課拍簡報、拍一張照片當作圖示</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>

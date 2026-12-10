@@ -154,6 +154,8 @@ enum NoteExport {
                     blocks(b.children, indent: indent + 14)
                 case .noteRef:
                     break
+                case .audio:
+                    text("🎙 " + b.text + (b.duration.map { "（" + TimeTag.format($0) + "）" } ?? ""), font: body, color: .darkGray, indent: indent)
                 case .scene:
                     gap(6); text(b.text.uppercased(), font: .systemFont(ofSize: 12, weight: .bold), indent: indent)
                 case .character:

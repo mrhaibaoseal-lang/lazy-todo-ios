@@ -161,6 +161,14 @@ struct NewProjectSheet: View {
     @State private var remind1 = true
     @State private var showIconPicker = false
     @State private var loaded = false
+    // 課程
+    @State private var slots: [ClassSlot] = []
+    @State private var slotDay = ClassSchedule.weekday(Date())
+    @State private var slotStart = Calendar.current.date(bySettingHour: 9, minute: 10, second: 0, of: Date()) ?? Date()
+    @State private var slotEnd = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
+    @State private var geminiURL = ""
+    @State private var hasTerm = false
+    @State private var termStart = Date()
 
     var body: some View {
         NavigationStack {
@@ -193,6 +201,7 @@ struct NewProjectSheet: View {
                         Toggle("前 1 天提醒", isOn: $remind1)
                     }
                 }
+                if kind == .course { courseSection }
                 if kind != .course && !courses.isEmpty {
                     Section("屬於哪個課程（選填）") {
                         Picker("課程", selection: $courseID) {
@@ -216,10 +225,49 @@ struct NewProjectSheet: View {
         .preferredColorScheme(.dark)
     }
 
+    @ViewBuilder private var courseSection: some View {
+        Section {
+            ForEach(slots) { sl in Text(sl.text) }
+                .onDelete { slots.remove(atOffsets: $0) }
+            Picker("星期", selection: $slotDay) {
+                ForEach(1...7, id: \.self) { Text(ClassSlot.weekdayNames[$0]).tag($0) }
+            }
+            DatePicker("開始", selection: $slotStart, displayedComponents: .hourAndMinute)
+            DatePicker("結束", selection: $slotEnd, displayedComponents: .hourAndMinute)
+            Button("加入這個時段") {
+                let cal = Calendar.current
+                let a = cal.component(.hour, from: slotStart) * 60 + cal.component(.minute, from: slotStart)
+                let b = cal.component(.hour, from: slotEnd) * 60 + cal.component(.minute, from: slotEnd)
+                let sl = ClassSlot(weekday: slotDay, start: min(a, b), end: max(a, b))
+                if !slots.contains(sl) { slots.append(sl) }
+            }
+        } header: {
+            Text("上課時段")
+        } footer: {
+            Text("按「上課」時會依現在時間自動選這門課。左滑刪除時段。")
+        }
+        Section {
+            TextField("貼上 Gemini 筆記本的連結", text: $geminiURL)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Toggle("學期第 1 週", isOn: $hasTerm)
+            if hasTerm { DatePicker("第 1 週是", selection: $termStart, displayedComponents: .date) }
+        } header: {
+            Text("Gemini 與週次")
+        } footer: {
+            Text("交給 AI 時可以一鍵打開這門課的 Gemini 筆記本；有第 1 週日期，筆記標題和檔名會寫「第 N 週／W13」。")
+        }
+    }
+
     private func load() {
         guard !loaded else { return }
         loaded = true
         guard let p = project else { return }
+        slots = ClassSchedule.decode(p.classSlots)
+        geminiURL = p.geminiURL ?? ""
+        hasTerm = p.termStart != nil
+        termStart = p.termStart ?? Date()
         kind = p.kind
         name = p.name
         icon = p.icon
@@ -248,6 +296,12 @@ struct NewProjectSheet: View {
         p.deadline = hasDeadline ? deadline : nil
         p.courseID = courseID
         p.remindDays = [remind7 ? 7 : nil, remind1 ? 1 : nil].compactMap { $0 }
+        if kind == .course {
+            p.classSlots = ClassSchedule.encode(slots)
+            let g = geminiURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            p.geminiURL = g.isEmpty ? nil : g
+            p.termStart = hasTerm ? termStart : nil
+        }
         try? context.save()
         ProjectOps.propagate(p, context: context)
         WidgetSync.refresh(context)
