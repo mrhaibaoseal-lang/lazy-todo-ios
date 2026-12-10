@@ -71,53 +71,98 @@ DELETE FROM muse_config;
 
 ## 起床 App 解鎖訊號（給 Muse 推今日摘要）
 
-起床 App 掃碼解除鬧鐘後，把「幾點解鎖」送到這個 Worker；Muse 每分鐘來看一次，看到解鎖就推今日摘要。
-程式在 `src/wake.js`，資料表 `muse_wake` 每天一列，只存時間戳（第一次／最後一次解鎖、次數、摘要送出時間），留 14 天。
+起床 App 掃 QR／NFC 解除鬧鐘成功後，送一筆「解鎖事件」到這個 Worker；Muse 的輪詢腳本每分鐘來讀一次，看到今天解鎖了就叫醒 Muse 推今日摘要。
+程式在 `src/wake.js`，資料表 `muse_wake` 每天一列，只存時間戳和事件 ID（UUID），留 14 天。
 
-**一天的分界是台灣時間凌晨 4:00**：凌晨 1 點測試鬧鐘算前一天，Muse 不會半夜推摘要。
+- **只認鬧鐘解鎖成功**：起床 App 只在「上膛後掃碼／NFC 解除成功、鬧鐘已取消」之後送；打開 App、進階頁的測試掃描都不送。
+- **一天以 Asia/Taipei 凌晨 4:00 換日**：半夜 1 點測試鬧鐘算前一天，Muse 不會一早就推。
+- **冪等**：同一天解鎖幾次，`eventId` 和 `unlockedAt` 都是當天第一次那筆、不會變；起床 App 背景重試同一筆不會重複算。
+- **兩把權杖分開**：寫入權杖（`ltw_`）給起床 App，只能送事件；讀取權杖（`ltr_`）給 Muse，只能讀解鎖狀態，不能寫入、進不了 `/mcp` 和 `/api`。
 
 ### 設定（約 2 分鐘）
 
-1. 瀏覽器打開 `網址/wake/setup` → 貼 LazyTodo 的 **App token**（lta_ 開頭）→ 產生 **起床 token**（ltw_ 開頭，只顯示一次）。
-   起床 token 只能寫解鎖時間，讀不到待辦、筆記；重產會讓舊的失效。
-2. 起床 App → 進階 → 起床訊號（給 Muse）→ 打開開關、貼網址和起床 token → 儲存 → 測試連線（不會記成今天起床）。
-3. 把下面那段貼給 Muse，讓它寫輪詢腳本。Muse 用它原本的 **Muse token**（ltm_ 開頭）。
+1. 瀏覽器打開 `網址/wake/setup` → 貼 LazyTodo 的 **App token**（lta_ 開頭）→ 產生兩把權杖（只顯示一次；重產會讓舊的兩把都失效）。
+2. 起床 App → 進階 → 起床訊號（給 Muse）→ 打開開關、貼網址和**寫入權杖** → 儲存 → 「送測試事件」。
+3. 把下面「貼給 Muse 的說明」貼給 Muse；**讀取權杖不要貼在聊天裡**，用 Muse 的安全輸入框給它。
 
-| 方法 | 路徑 | token | 說明 |
+| 方法 | 路徑 | 權杖 | 說明 |
 |---|---|---|---|
-| POST | `/wake/unlock` | 起床 | `{ "unlockedAt": 毫秒數字 或 帶時區的 ISO }`，省略＝現在。同一個時間重送不重複算 |
-| POST | `/wake/ping` | 起床 | 只檢查 token |
-| GET | `/wake/today[?day=YYYY-MM-DD]` | Muse（或 Claude） | 今天解鎖了沒 |
-| POST | `/wake/summary-sent[?day=YYYY-MM-DD]` | Muse（或 Claude） | 標記今天的摘要已送；還沒解鎖回 409 |
+| POST | `/wake/unlock` | 寫入 `ltw_` | 起床 App 送事件：`{ "eventId": UUID, "unlockedAt": "2026-12-11T07:42:10+08:00", "date": "2026-12-11", "test": false }`。`date` 只是參考，Worker 依 `unlockedAt` 自己算 |
+| GET | `/wake/today` | 讀取 `ltr_`（或 Claude 的連接 token） | 今天解鎖了沒。`?date=YYYY-MM-DD` 看別天，`?test=1` 看最近一筆測試事件 |
 
-MCP 也多一個唯讀工具 `lazytodo_wake_status`（同 `/wake/today` 的內容），在聊天裡問「我今天幾點起床」用。
+MCP 也多一個唯讀工具 `lazytodo_wake_status`（內容同 `/wake/today`），在聊天裡問「我今天幾點起床」用。
+格式或端點之後有改，要同步更新下面這段說明，再請使用者轉給 Muse。
 
 ### 貼給 Muse 的說明
 
 ```
-請寫一個早上的背景輪詢腳本，起床解鎖後推今日摘要給我：
+起床 App × 今日摘要：輪詢腳本說明（Worker 端 v1）
 
-- 時間：每天台灣時間 05:00–12:00，每 1 分鐘一次。
-- 讀取：GET {網址}/wake/today
-  標頭：Authorization: Bearer {你的 Muse token，ltm_ 開頭}
-- 回傳範例（時間都是台灣時間 +08:00）：
-  {
-    "day": "2026-12-11",
-    "dayStartsAt": "2026-12-11T04:00:00+08:00",
-    "unlocked": true,
-    "firstUnlockAt": "2026-12-11T07:42:10+08:00",
-    "lastUnlockAt": "2026-12-11T07:42:10+08:00",
-    "unlockCount": 1,
-    "summarySentAt": null,
-    "now": "2026-12-11T07:43:00+08:00"
-  }
-  還沒解鎖時 unlocked 是 false，三個時間是 null。
-- 規則：unlocked 為 true 且 summarySentAt 為 null，才生成並推今日摘要。
-- 推完之後：POST {網址}/wake/summary-sent（同一個標頭），這天就不會再推。
-  就算你的腳本沒記住狀態，靠 summarySentAt 也不會重複推。
-- 「今天」以台灣時間凌晨 4:00 換日，Worker 會自己算，不用帶 day。
-- 401 代表 token 錯，請告訴我；連線失敗下一分鐘再試就好。
-- 這個端點只能讀解鎖時間和標記摘要已送，不能改鬧鐘；起床 App 也不會接受任何指令。
+【讀取端點】
+GET https://lazytodo-muse.<你的子網域>.workers.dev/wake/today
+（網址就是 LazyTodo 橋接的網址加上 /wake/today；使用者會給你完整網址）
+
+【權杖】
+標頭：Authorization: Bearer <讀取權杖，ltr_ 開頭>
+權杖由使用者用安全輸入框給你，不要寫進聊天或程式碼。這把只能讀解鎖狀態，不能寫入或改任何東西。
+
+【建議排程】
+每天 Asia/Taipei 05:00–12:00，每 1 分鐘一次。
+
+【回傳：還沒解鎖】HTTP 200
+{
+  "timezone": "Asia/Taipei",
+  "date": "2026-12-11",
+  "dayStartsAt": "2026-12-11T04:00:00+08:00",
+  "unlocked": false,
+  "eventId": null,
+  "unlockedAt": null,
+  "lastUnlockedAt": null,
+  "unlockCount": 0,
+  "test": false,
+  "now": "2026-12-11T06:58:00+08:00"
+}
+
+【回傳：已解鎖】HTTP 200
+{
+  "timezone": "Asia/Taipei",
+  "date": "2026-12-11",
+  "dayStartsAt": "2026-12-11T04:00:00+08:00",
+  "unlocked": true,
+  "eventId": "3F2A9C1E-6B7D-4E21-9A0C-5D8E7F6A1B2C",
+  "unlockedAt": "2026-12-11T07:42:10+08:00",
+  "lastUnlockedAt": "2026-12-11T07:42:10+08:00",
+  "unlockCount": 1,
+  "test": false,
+  "now": "2026-12-11T07:43:00+08:00"
+}
+
+【欄位】
+- date：哪一天（Asia/Taipei，凌晨 4:00 換日，Worker 自己算，不用帶參數）
+- eventId：當天第一次解鎖的事件 ID，當天不會再變
+- unlockedAt：當天第一次解鎖時間（ISO 8601，+08:00）
+- unlockCount、lastUnlockedAt：同一天又解鎖（例如午睡鬧鐘）才會變，不用理它
+
+【什麼時候推摘要】
+unlocked 為 true，且 eventId 和你上次推過的不同，才推一次今日摘要，推完把這個 eventId 存起來（要存在重開也不會消失的地方）。
+同一天 eventId 不變，所以只會推一次；隔天會是新的 eventId。
+
+【錯誤碼】
+- 200：正常
+- 400：date 參數格式錯（要 YYYY-MM-DD）
+- 401：權杖錯或沒帶，請告訴使用者（可能重產過權杖），不要一直重試
+- 404：網址錯（路徑要是 /wake/today）
+- 405：方法錯（只能 GET）
+- 5xx 或連不上：Worker 暫時有問題，下一分鐘再試就好
+
+【測試】
+1. 使用者在起床 App「進階 → 起床訊號 → 送測試事件」送一筆測試事件（不會影響真正的今天）。
+2. 你讀 GET …/wake/today?test=1，會看到 "test": true、"unlocked": true 和新的 eventId。
+3. 用同一套「eventId 沒推過才推」的邏輯跑一次，確認會推、而且只推一次；每送一次測試事件會換新的 eventId。
+測試完記得把腳本改回讀 /wake/today（不帶 test=1）。
+
+【原則】
+這個端點只能讀解鎖狀態。不能遠端解鎖、改鬧鐘或影響起床 App；起床 App 也不會接受任何指令。
 ```
 
 ## 開發

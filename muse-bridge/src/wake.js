@@ -1,20 +1,22 @@
 // 起床 App 的「解鎖訊號」
 //
-// 起床 App 掃 QR／NFC 解除鬧鐘成功 → POST /wake/unlock（只送解鎖時間）。
-// Muse 的背景腳本每分鐘 GET /wake/today，看到 unlocked=true 就推今日摘要，
-// 推完 POST /wake/summary-sent，之後同一天就不會再推。
+// 起床 App 掃 QR／NFC 解除鬧鐘成功 → POST /wake/unlock（事件 ID、解鎖時間、日期）。
+// Muse 的輪詢腳本每分鐘 GET /wake/today，看到 unlocked=true 且 eventId 是新的，就叫醒 Muse 推今日摘要。
 //
-// 權限分開：
-//   - 起床 App 用「起床 token」（ltw_…）：只能寫解鎖時間，讀不到任何待辦、筆記。
-//     在 /wake/setup 用 LazyTodo 的 App token 換一組（只顯示一次，D1 只存雜湊；重產會讓舊的失效）。
-//   - 讀取用 Muse token（或之後的 Claude token）。
+// 兩把權杖，都在 /wake/setup 用 LazyTodo 的 App token 換（只顯示一次，D1 只存雜湊）：
+//   - 寫入權杖 ltw_…：給起床 App，只能送解鎖事件，讀不到任何東西。
+//   - 讀取權杖 ltr_…：給 Muse，只能讀解鎖狀態，不能寫入或改任何東西（也進不了 /mcp 和 /api）。
 //
-// 只存時間戳：每天一列（第一次解鎖、最後一次解鎖、次數、摘要送出時間），留 14 天。
-// 「一天」以台灣時間凌晨 4:00 分界：半夜 1 點測試鬧鐘算前一天，不會讓 Muse 半夜推摘要。
+// 一天一列，只存時間戳和事件 ID（UUID），留 14 天。
+// 「一天」以台灣時間（Asia/Taipei）凌晨 4:00 換日：半夜 1 點測試鬧鐘算前一天，Muse 不會一早就推。
+// 同一天解鎖多次是冪等的：eventId、unlockedAt 都是當天第一次那筆，不會變，Muse 只推一次。
+// 測試事件另外存（day = "test"），不影響真正的今天。
 
 const DAY_START_HOUR = 4; // 台灣時間 04:00 換日
 const KEEP_DAYS = 14;
 const TZ_MS = 8 * 3600 * 1000;
+const MAX_EVENT_IDS = 20;
+const TEST_DAY = "test";
 
 let wakeSchemaReady = false;
 export function resetWakeSchemaFlagForTests() { wakeSchemaReady = false; }
@@ -25,11 +27,13 @@ async function ensureWakeSchema(db) {
     .prepare(
       `CREATE TABLE IF NOT EXISTS muse_wake (
          day TEXT PRIMARY KEY,
+         date TEXT NOT NULL,
+         first_event_id TEXT NOT NULL,
          first_unlock_at INTEGER NOT NULL,
          last_unlock_at INTEGER NOT NULL,
          unlock_count INTEGER NOT NULL DEFAULT 1,
-         received_at INTEGER NOT NULL,
-         summary_sent_at INTEGER
+         event_ids TEXT NOT NULL DEFAULT '[]',
+         received_at INTEGER NOT NULL
        )`,
     )
     .run();
@@ -91,76 +95,115 @@ async function tokenMatches(db, token, keys) {
   return null;
 }
 
-const READER_KEYS = ["muse_token_hash", "claude_token_hash"];
+const WRITE_KEYS = ["wake_write_token_hash"];
+// Muse 用專用讀取權杖；Claude 的連接權杖（PR #28）也可以讀。
+const READ_KEYS = ["wake_read_token_hash", "claude_token_hash"];
 
 // ───────── 時間 ─────────
 
-/** 這個時間點屬於哪一天（台灣時間，凌晨 4 點換日）。 */
+/** 這個時間點屬於哪一天（Asia/Taipei，凌晨 4 點換日）。 */
 export function wakeDay(ms) {
   return new Date(ms + TZ_MS - DAY_START_HOUR * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-/** 毫秒 → 台灣時間 ISO 字串，例如 2026-12-11T07:42:10+08:00。 */
+/** 毫秒 → 台灣時間 ISO 8601，例如 2026-12-11T07:42:10+08:00。 */
 export function taipeiIso(ms) {
   return ms == null ? null : new Date(ms + TZ_MS).toISOString().slice(0, 19) + "+08:00";
 }
 
-/** 起床 App 送來的時間：毫秒數字，或帶時區的 ISO 字串。不給＝現在。回傳毫秒或錯誤訊息。 */
+/** unlockedAt 要是帶時區的 ISO 8601（也收毫秒數字）。不給＝現在。 */
 export function parseUnlockTime(v, nowMs) {
   let ms;
   if (v == null || v === "") ms = nowMs;
   else if (typeof v === "number" && Number.isFinite(v)) ms = Math.round(v);
   else if (typeof v === "string" && /(Z|[+-]\d{2}:?\d{2})$/.test(v.trim())) ms = Date.parse(v.trim());
-  else return { error: "unlockedAt 要是毫秒數字，或帶時區的 ISO 時間" };
+  else return { error: "unlockedAt 要是帶時區的 ISO 8601，例如 2026-12-11T07:42:10+08:00" };
   if (!Number.isFinite(ms)) return { error: "unlockedAt 看不懂" };
   if (ms > nowMs + 5 * 60 * 1000) return { error: "unlockedAt 在未來" };
   if (ms < nowMs - 36 * 3600 * 1000) return { error: "unlockedAt 太舊（超過 36 小時）" };
   return { ms };
 }
 
-function rowToStatus(day, row, nowMs) {
+const EVENT_ID = /^[A-Za-z0-9-]{8,64}$/;
+
+function rowToStatus(date, row, nowMs, test) {
   return {
-    day,
-    dayStartsAt: `${day}T0${DAY_START_HOUR}:00:00+08:00`,
+    timezone: "Asia/Taipei",
+    date,
+    dayStartsAt: `${date}T0${DAY_START_HOUR}:00:00+08:00`,
     unlocked: !!row,
-    firstUnlockAt: taipeiIso(row?.first_unlock_at ?? null),
-    lastUnlockAt: taipeiIso(row?.last_unlock_at ?? null),
+    eventId: row?.first_event_id ?? null,
+    unlockedAt: taipeiIso(row?.first_unlock_at ?? null),
+    lastUnlockedAt: taipeiIso(row?.last_unlock_at ?? null),
     unlockCount: row?.unlock_count ?? 0,
-    summarySentAt: taipeiIso(row?.summary_sent_at ?? null),
+    test,
     now: taipeiIso(nowMs),
   };
 }
 
-export async function wakeStatus(db, day, nowMs = Date.now()) {
+/** 讀狀態。test=true 讀最近一筆測試事件。 */
+export async function wakeStatus(db, { date = null, test = false } = {}, nowMs = Date.now()) {
   await ensureWakeSchema(db);
-  const d = day || wakeDay(nowMs);
+  if (test) {
+    const row = await db.prepare("SELECT * FROM muse_wake WHERE day = ?").bind(TEST_DAY).first();
+    return rowToStatus(row?.date ?? wakeDay(nowMs), row, nowMs, true);
+  }
+  const d = date || wakeDay(nowMs);
   const row = await db.prepare("SELECT * FROM muse_wake WHERE day = ?").bind(d).first();
-  return rowToStatus(d, row, nowMs);
+  return rowToStatus(d, row, nowMs, false);
 }
 
-async function recordUnlock(db, ms, nowMs) {
+/** 記一筆解鎖事件。回傳 { day, duplicate }。 */
+async function recordUnlock(db, { eventId, ms, test }, nowMs) {
   await ensureWakeSchema(db);
-  const day = wakeDay(ms);
-  const row = await db.prepare("SELECT * FROM muse_wake WHERE day = ?").bind(day).first();
-  if (!row) {
+  const date = wakeDay(ms);
+  const key = test ? TEST_DAY : date;
+  if (test) {
+    // 測試事件：每次覆蓋，讓 Muse 的腳本可以一直重測
     await db
-      .prepare("INSERT OR IGNORE INTO muse_wake (day, first_unlock_at, last_unlock_at, unlock_count, received_at) VALUES (?, ?, ?, 1, ?)")
-      .bind(day, ms, ms, nowMs)
+      .prepare(
+        "INSERT OR REPLACE INTO muse_wake (day, date, first_event_id, first_unlock_at, last_unlock_at, unlock_count, event_ids, received_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+      )
+      .bind(key, date, eventId, ms, ms, JSON.stringify([eventId]), nowMs)
       .run();
-  } else if (ms !== row.first_unlock_at && ms !== row.last_unlock_at) {
-    // 同一個時間重送（離線補送）不重複算
-    await db
-      .prepare("UPDATE muse_wake SET first_unlock_at = MIN(first_unlock_at, ?), last_unlock_at = MAX(last_unlock_at, ?), unlock_count = unlock_count + 1 WHERE day = ?")
-      .bind(ms, ms, day)
-      .run();
+    return { date, duplicate: false };
   }
+  const row = await db.prepare("SELECT * FROM muse_wake WHERE day = ?").bind(key).first();
+  if (!row) {
+    const r = await db
+      .prepare(
+        "INSERT OR IGNORE INTO muse_wake (day, date, first_event_id, first_unlock_at, last_unlock_at, unlock_count, event_ids, received_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+      )
+      .bind(key, date, eventId, ms, ms, JSON.stringify([eventId]), nowMs)
+      .run();
+    if (r.meta?.changes === 1) {
+      await prune(db, nowMs);
+      return { date, duplicate: false };
+    }
+    return recordUnlock(db, { eventId, ms, test }, nowMs); // 同時有另一筆先寫進去了
+  }
+  let ids = [];
+  try { ids = JSON.parse(row.event_ids || "[]"); } catch { ids = []; }
+  if (ids.includes(eventId)) return { date, duplicate: true }; // 起床 App 重送同一筆
+  ids = [...ids, eventId].slice(-MAX_EVENT_IDS);
+  // 冪等：當天第一筆收到的 eventId 永遠不變，Muse 只會推一次。
+  // 時間取最早的（離線補送的較早那筆，只更正 unlockedAt）。
+  await db
+    .prepare(
+      "UPDATE muse_wake SET first_unlock_at = MIN(first_unlock_at, ?), last_unlock_at = MAX(last_unlock_at, ?), unlock_count = unlock_count + 1, event_ids = ? WHERE day = ?",
+    )
+    .bind(ms, ms, JSON.stringify(ids), key)
+    .run();
+  return { date, duplicate: false };
+}
+
+async function prune(db, nowMs) {
   const cutoff = new Date(nowMs + TZ_MS);
   cutoff.setUTCDate(cutoff.getUTCDate() - KEEP_DAYS);
-  await db.prepare("DELETE FROM muse_wake WHERE day < ?").bind(cutoff.toISOString().slice(0, 10)).run();
-  return day;
+  await db.prepare("DELETE FROM muse_wake WHERE day <> ? AND day < ?").bind(TEST_DAY, cutoff.toISOString().slice(0, 10)).run();
 }
 
-// ───────── /wake/setup：用 App token 換一組起床 token ─────────
+// ───────── /wake/setup：用 App token 換寫入、讀取兩把權杖 ─────────
 
 async function handleWakeSetup(request, env, url) {
   const db = env.DB;
@@ -168,10 +211,10 @@ async function handleWakeSetup(request, env, url) {
     return html(`<h2>還沒設定 LazyTodo 橋接</h2><p>請先打開 <a href="/setup" style="color:#f90">/setup</a> 產生 token。</p>`, 409);
   }
   const form =
-    `<h2>起床 App 連接</h2><p>貼上 LazyTodo 的 <b>App token</b>（lta_ 開頭）換一組<b>起床專用 token</b>。` +
-    `起床 token 只能送「今天幾點解鎖」，讀不到你的待辦和筆記。</p>` +
-    `<p class="warn">重新產生會讓舊的起床 token 失效，起床 App 要貼新的。</p>` +
-    `<form method="post"><input name="appToken" type="password" autocomplete="off" placeholder="lta_…"><br><br><button>產生起床 token</button></form>`;
+    `<h2>起床 × Muse 連接</h2><p>貼上 LazyTodo 的 <b>App token</b>（lta_ 開頭），換兩把起床專用權杖：</p>` +
+    `<ul><li><b>寫入權杖</b>（ltw_）給起床 App，只能送解鎖事件。</li><li><b>讀取權杖</b>（ltr_）給 Muse，只能讀解鎖狀態。</li></ul>` +
+    `<p class="warn">重新產生會讓舊的兩把都失效，起床 App 和 Muse 都要換新的。</p>` +
+    `<form method="post"><input name="appToken" type="password" autocomplete="off" placeholder="lta_…"><br><br><button>產生權杖</button></form>`;
   if (request.method !== "POST") return html(form);
 
   let appToken = "";
@@ -184,13 +227,17 @@ async function handleWakeSetup(request, env, url) {
   if (!(await tokenMatches(db, appToken, ["app_token_hash"]))) {
     return html(`<p class="warn">App token 不對。</p>` + form, 401);
   }
-  const wakeToken = randomToken("ltw_");
-  await db.prepare("INSERT OR REPLACE INTO muse_config (key, value) VALUES ('wake_token_hash', ?)").bind(await sha256(wakeToken)).run();
+  const writeToken = randomToken("ltw_");
+  const readToken = randomToken("ltr_");
+  await db.prepare("INSERT OR REPLACE INTO muse_config (key, value) VALUES ('wake_write_token_hash', ?)").bind(await sha256(writeToken)).run();
+  await db.prepare("INSERT OR REPLACE INTO muse_config (key, value) VALUES ('wake_read_token_hash', ?)").bind(await sha256(readToken)).run();
   const base = `${url.protocol}//${url.host}`;
   return html(
-    `<h2>完成 ✅</h2><p class="warn">這頁關掉後就看不到了，請現在複製到起床 App。</p>` +
-      `<div class="box"><b>起床 App → 進階 → 起床訊號</b><br>網址<input readonly value="${esc(base)}" onclick="this.select()">` +
-      `<br>起床 token<input readonly value="${esc(wakeToken)}" onclick="this.select()"></div>`,
+    `<h2>完成 ✅</h2><p class="warn">這頁關掉後就看不到了，請現在複製。權杖不要貼在聊天裡。</p>` +
+      `<div class="box"><b>① 起床 App → 進階 → 起床訊號</b><br>網址<input readonly value="${esc(base)}" onclick="this.select()">` +
+      `<br>寫入權杖<input readonly value="${esc(writeToken)}" onclick="this.select()"></div>` +
+      `<div class="box"><b>② Muse 的輪詢腳本</b>（用 Muse 的安全輸入框貼）<br>讀取網址<input readonly value="${esc(base)}/wake/today" onclick="this.select()">` +
+      `<br>讀取權杖<input readonly value="${esc(readToken)}" onclick="this.select()"></div>`,
   );
 }
 
@@ -201,46 +248,38 @@ export async function handleWake(request, env, path, url) {
   const now = Date.now();
   if (path === "/wake/setup") return handleWakeSetup(request, env, url);
 
-  // 起床 App：送解鎖時間／測試連線
-  if (path === "/wake/unlock" || path === "/wake/ping") {
+  // 起床 App：送解鎖事件（含測試事件）
+  if (path === "/wake/unlock") {
     if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
-    if (!(await tokenMatches(db, bearer(request), ["wake_token_hash"]))) return json({ error: "unauthorized" }, 401);
-    if (path === "/wake/ping") return json({ ok: true, now: taipeiIso(now) });
-    let body = {};
+    if (!(await tokenMatches(db, bearer(request), WRITE_KEYS))) return json({ error: "unauthorized" }, 401);
     const text = await request.text();
     if (text.length > 2048) return json({ error: "body too large" }, 413);
-    if (text.trim()) {
-      try { body = JSON.parse(text); } catch { return json({ error: "bad json" }, 400); }
-    }
+    let body;
+    try { body = JSON.parse(text || "{}"); } catch { return json({ error: "bad json" }, 400); }
+    const eventId = typeof body?.eventId === "string" ? body.eventId.trim() : "";
+    if (!EVENT_ID.test(eventId)) return json({ error: "eventId 要是 8–64 個英數字或 -（例如 UUID）" }, 422);
     const t = parseUnlockTime(body?.unlockedAt, now);
     if (t.error) return json({ error: t.error }, 422);
-    const day = await recordUnlock(db, t.ms, now);
-    const s = await wakeStatus(db, day, now);
-    return json({ ok: true, day, firstUnlockAt: s.firstUnlockAt });
+    const test = body?.test === true;
+    const r = await recordUnlock(db, { eventId, ms: t.ms, test }, now);
+    const s = await wakeStatus(db, { date: r.date, test }, now);
+    return json({ ok: true, duplicate: r.duplicate, ...s });
   }
 
-  // Muse／Claude：讀今天解鎖了沒、標記摘要已送
-  if (path === "/wake/today" || path === "/wake/summary-sent") {
-    if (!(await tokenMatches(db, bearer(request), READER_KEYS))) return json({ error: "unauthorized" }, 401);
-    const day = url.searchParams.get("day");
-    if (day && !/^\d{4}-\d{2}-\d{2}$/.test(day)) return json({ error: "day 要是 YYYY-MM-DD" }, 400);
-    if (path === "/wake/today") {
-      if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
-      return json(await wakeStatus(db, day, now));
-    }
-    if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
-    const d = day || wakeDay(now);
-    const s = await wakeStatus(db, d, now);
-    if (!s.unlocked) return json({ error: "這天還沒解鎖", ...s }, 409);
-    const already = s.summarySentAt != null;
-    if (!already) await db.prepare("UPDATE muse_wake SET summary_sent_at = ? WHERE day = ? AND summary_sent_at IS NULL").bind(now, d).run();
-    return json({ ok: true, alreadySent: already, ...(await wakeStatus(db, d, now)) });
+  // Muse：讀解鎖狀態（唯讀）
+  if (path === "/wake/today") {
+    if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
+    if (!(await tokenMatches(db, bearer(request), READ_KEYS))) return json({ error: "unauthorized" }, 401);
+    const date = url.searchParams.get("date");
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: "date 要是 YYYY-MM-DD" }, 400);
+    const test = url.searchParams.get("test") === "1";
+    return json(await wakeStatus(db, { date, test }, now));
   }
 
   return json({ error: "not found" }, 404);
 }
 
-// ───────── MCP 工具（唯讀） ─────────
+// ───────── MCP 工具（唯讀，給在聊天裡問「我今天幾點起床」） ─────────
 
 export const WAKE_TOOLS = [
   {
@@ -248,20 +287,19 @@ export const WAKE_TOOLS = [
     title: "今天幾點起床（起床 App 解鎖時間）",
     description:
       "Read whether the user has unlocked their wake-up alarm (the 起床 app) today, and when. Read-only. " +
-      "A day runs from 04:00 to 04:00 Taipei time. Times are Taipei time (+08:00). " +
-      "summarySentAt shows whether the morning summary has already been sent today.",
+      "A day runs from 04:00 to 04:00 Asia/Taipei. Times are ISO 8601 with +08:00.",
     inputSchema: {
       type: "object",
-      properties: { day: { type: "string", description: "哪一天 YYYY-MM-DD（台灣時間，凌晨 4 點換日）；省略＝今天" } },
+      properties: { date: { type: "string", description: "哪一天 YYYY-MM-DD（Asia/Taipei，凌晨 4 點換日）；省略＝今天" } },
     },
   },
 ];
 
 export async function callWakeTool(db, name, args) {
-  const day = args?.day;
-  if (day != null && day !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(String(day))) {
-    return { content: [{ type: "text", text: "day 要是 YYYY-MM-DD" }], isError: true };
+  const date = args?.date;
+  if (date != null && date !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
+    return { content: [{ type: "text", text: "date 要是 YYYY-MM-DD" }], isError: true };
   }
-  const s = await wakeStatus(db, day || null);
+  const s = await wakeStatus(db, { date: date || null });
   return { content: [{ type: "text", text: JSON.stringify(s) }] };
 }
