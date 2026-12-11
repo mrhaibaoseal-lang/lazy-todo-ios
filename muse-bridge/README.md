@@ -33,6 +33,7 @@ Muse ──(MCP 自訂連接器)──▶ Worker /mcp ──▶ D1 收件匣
 | `lazytodo_summary` | 週／月摘要：完成幾件、快到期、逾期、花費 vs 預算（總額、分類、專案）、放太久的草稿 |
 | `lazytodo_inbox_status` | 看還有哪些沒被 App 收走（pending），以及最近 24 小時 App 怎麼處理每一筆（recent：ok／notFound／duplicate…＋放到哪個清單／抽屜／專案） |
 | `lazytodo_cancel` | 取消還沒被 App 收走的（用回覆裡的收件匣 id） |
+| `lazytodo_open_link` | 唯讀：拿「一鍵打開 App」的 https 網址（代號 i／t／f／s／b，見下面轉址頁）。用打工薪水帳、記帳的工具寫完後，跟它拿連結附在回覆最後；密語一直留在 Cloudflare |
 
 同樣內容 10 分鐘內重送會被忽略（Muse 重試不會重複建立）。名稱（清單／抽屜／專案）要完整：有好幾個相近的就不猜，結果會寫在 inbox_status。
 
@@ -58,17 +59,29 @@ Muse ──(MCP 自訂連接器)──▶ Worker /mcp ──▶ D1 收件匣
 
 之後 main 有改到 `muse-bridge/` 就會自動重新部署，token 不會變。
 
-## 寫完後一鍵打開 App（lazytodo://inbox）
+## 寫完後一鍵打開 App（https 轉址頁 /o/…）
 
-寫入要等你打開 App 才生效，所以請 AI 寫完後附上這個連結，點一下就開到今日頁最上面的「待確認／剛匯入」：
+寫入要等你打開 App 才生效。Claude／Muse 的聊天會拿掉或點不開 `lazytodo://`、`feather://` 這種連結，所以 Worker 提供 https 轉址頁：點了先閃一下瀏覽器，再跳進 App（iOS 可能問一次「要在 … 打開嗎」；沒跳過去就點頁面上的大按鈕）。
 
-- `lazytodo://inbox`：打開 App → 回今日頁最上面 → 立刻同步收件匣（和平常打開 App 是同一個流程，已處理過的不會重複套用；刪除、大量修改照樣要你按確認）。
-- `lazytodo://today`：只開今日頁。
-- 連結只負責導航，不帶 token、不帶資料，也不會幫你按確認。亂打或不認得的連結只會開首頁。
+網址是 `網址/o/<密語>/<代號>`。密語是 Worker 的密鑰 `OPEN_SECRET`，只存在 Cloudflare，不在 repo 裡，讓別人猜不到網址。
 
-可以在 Muse／Claude 的自訂指示加一句（Muse 聊天裡的自訂連結不一定點得開，點不開就自己打開 App，效果一樣）：
+| 代號 | 跳到 |
+|---|---|
+| `i` | `lazytodo://inbox`：懶人待辦今日頁最上面的「待確認／剛匯入」，並立刻同步收件匣 |
+| `t` | `lazytodo://today`：懶人待辦今日頁 |
+| `f` | `feather://`：Feather |
+| `s` | `shiftpay://pending`：打工薪水帳待確認 |
+| `b` | `imbrokeaf://pending`：ImbrokeAF 待確認 |
 
-> 每次用 LazyTodo 工具新增或修改成功後，在回覆最後附上連結 [打開懶人待辦](lazytodo://inbox)。
+### 設定密語（一次）
+Cloudflare → Workers & Pages → `lazytodo-muse` → 設定（Settings）→ 變數和密鑰（Variables and Secrets）→ 新增 → 類型選「密鑰（Secret）」→ 名稱 `OPEN_SECRET`，值打 16～128 個英文字母／數字（可用 - _）→ 部署。沒設或太短，整個轉址頁都是 404、工具回覆也不附連結。想換網址就換密語，舊網址立刻失效。
+
+### 規則
+- 只認上面五個代號，其他（包括密語不對）一律 404；不需要 token、不帶資料、不讀寫資料庫，網址後面多帶的參數全部不理。
+- 對應的 App 要已經登記這個連結開頭才跳得過去（懶人待辦從 PR #32 起有 `lazytodo://inbox`）。
+- 連結只負責打開 App：已處理過的不會重複套用，刪除、大量修改照樣要你在 App 裡按確認。
+- `lazytodo_add`／`lazytodo_change` 寫入成功時，工具回覆最後會自動附上 `[打開懶人待辦](網址/o/<密語>/i)`，AI 會轉給你，不用另外設定。
+- 其他 App（打工薪水帳 `s`、記帳 `b`、Feather `f`）：AI 用 `lazytodo_open_link` 拿網址。密語不用告訴任何人、不要貼在聊天裡。
 
 ## 接到 App
 

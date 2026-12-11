@@ -226,3 +226,9 @@
 - `lazytodo://today` 只開今日頁。舊連結（quick／todos／calendar／class／note）行為不變。
 - 測試：`LazyTodoTests/DeepLinkTests.swift`。Worker 沒改；`muse-bridge/README.md` 加了「寫完後一鍵打開 App」，給 Muse／Claude 的自訂指示範例。
 - 沒做：Bark 推播、小工具「待確認 N 件」（PR #31 已合併，之後可加在「週」小工具）。實機要驗證：App 被滑掉（冷啟動）和在背景（熱啟動）時點連結都停在確認卡；Muse／Claude 聊天裡的 `lazytodo://` 連結點不點得開。
+
+## https 轉址頁＋lazytodo_open_link（2026-12-11，Worker 1.2.0）
+- 原因：Claude／Muse 聊天會拿掉或點不開 `lazytodo://`、`feather://`，所以 Worker 給 https 網址再跳 App。
+- `muse-bridge/src/open.js`：`GET /o/<OPEN_SECRET>/<代號>`，代號 f＝feather://、i＝lazytodo://inbox、t＝lazytodo://today、s＝shiftpay://pending、b＝imbrokeaf://pending。回小 HTML（`location.replace`＋備用按鈕）。密語不對／沒設（Worker 密鑰 `OPEN_SECRET`，16–128 英數，Cloudflare 後台設定，使用者 12-11 已設）／代號不對一律 404；不碰 D1、不帶資料。
+- `lazytodo_add`／`lazytodo_change` 寫入成功時回覆附 `[打開懶人待辦](…/o/<密語>/i)`；唯讀工具 `lazytodo_open_link(code)` 回完整網址，給打工薪水帳、記帳寫完後用。密語不要寫進 repo 或聊天。
+- 測試 `muse-bridge/test/open.test.js`。
