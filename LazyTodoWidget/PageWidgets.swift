@@ -3,14 +3,14 @@ import SwiftData
 import WidgetKit
 import AppIntents
 
-// 小工具第三版：大型「週」＝深色一眼版面（今天要做／別忘了／一週）；中型「月」＝月曆＋接下來（跟系統淺色／深色）。
+// 小工具第四版：大型「週」＝照草稿 docs/design/widget-large-draft.png 的深色版面（今天要做／別忘了／一週）；中型「月」＝月曆＋接下來（跟系統淺色／深色）。
 
 // MARK: - 資料
 
 struct PageEntry: TimelineEntry {
     let date: Date
     let noAppGroup: Bool
-    let strip: [Date]                // 週：今天起 7 天
+    let strip: [Date]                // 週：今天起 7 天（大型畫面用明天起 6 天）
     let reminders: [DayAgenda.Reminder]   // 週：別忘了（明天截止的事＋要帶的器材）
     let hiddenReminders: Int
     let byDay: [Date: [DayAgenda.Item]]
@@ -105,96 +105,102 @@ private let weekdayShort = ["日", "一", "二", "三", "四", "五", "六"]   /
 
 private func weekdayName(_ d: Date) -> String { weekdayShort[Calendar.current.component(.weekday, from: d) - 1] }
 
-// MARK: - 大型「週」（深色：頂部一行／今天要做／別忘了／一週）
+// MARK: - 大型「週」（照 docs/design/widget-large-draft.png：頂列／今天要做／別忘了／一週，由上往下緊排，多的空間留在最下面）
 
-private enum WeekPalette {
-    static let bg = Color(red: 0.07, green: 0.07, blue: 0.08)
-    static let text = Color.white
-    static let dim = Color.white.opacity(0.55)
-    static let faint = Color.white.opacity(0.32)
-    static let orange = DrawerColor.orange.color
-    static let red = DrawerColor.red.color
+private extension Color {
+    init(hex: UInt32) {
+        self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
 }
 
-/// 今天要做的一行：勾選圈＋標題（＋灰色小字）＋右邊時間或「今天截止」
+/// 草稿的配色（固定深色，不跟系統）
+private enum WeekPalette {
+    static let bg = Color(hex: 0x1C1C1E)
+    static let text = Color.white
+    static let gray = Color(hex: 0x8E8E93)      // 小標、星期、人名
+    static let rule = Color(hex: 0x2C2C2E)      // 分隔線
+    static let orange = Color(hex: 0xFF9F0A)    // 今天 N 件、別忘了、有期限的那天
+    static let purple = Color(hex: 0xBF5AF2)    // 圈圈、一般件數
+    static let red = Color(hex: 0xFF453A)       // 今天截止／時間
+    static let none = Color(hex: 0x636366)      // 沒事情的「–」
+    static let remindBG = Color(hex: 0x3A2A0A)
+    static let remindDim = Color(hex: 0xD1D1D6)
+}
+
+/// 今天要做的一行：紫色空心圈＋標題（＋灰色小字）＋右邊紅字「今天截止」或時間
 struct TodayRow: View {
     let item: DayAgenda.Item
-    let now: Date
+    let divider: Bool
 
     var body: some View {
-        let label = DayAgenda.dueLabel(item, now: now)
-        HStack(spacing: 6) {
+        HStack(spacing: 10) {
             lead
             Link(destination: pageDayURL(item.date)) {
-                HStack(spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(item.title)
-                        .font(.system(size: 14, weight: .medium)).foregroundStyle(WeekPalette.text)
+                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(WeekPalette.text)
                         .lineLimit(1).layoutPriority(2)
                     if let s = item.subtitle, !s.isEmpty, item.kind != .deadline {
-                        Text(s).font(.system(size: 10)).foregroundStyle(WeekPalette.faint)
+                        Text(s).font(.system(size: 11)).foregroundStyle(WeekPalette.gray)
                             .lineLimit(1).layoutPriority(0)
                     }
-                    Spacer(minLength: 4)
-                    Text(label.text)
-                        .font(.system(size: 11, weight: label.urgent ? .semibold : .medium))
-                        .foregroundStyle(label.urgent ? WeekPalette.red : WeekPalette.dim)
-                        .lineLimit(1).layoutPriority(3)
+                    Spacer(minLength: 6)
+                    Text(DayAgenda.todayTag(item))
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(WeekPalette.red)
+                        .lineLimit(1).fixedSize().layoutPriority(3)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .frame(height: 25)
+        .padding(.vertical, 7)
+        .overlay(alignment: .bottom) {
+            if divider { Rectangle().fill(WeekPalette.rule).frame(height: 1) }
+        }
     }
 
+    /// 待辦的圈圈點了＝完成；里程碑、期限的圈圈只顯示（它們不是待辦，不能在小工具上勾）
     @ViewBuilder private var lead: some View {
+        let ring = Circle().strokeBorder(WeekPalette.purple, lineWidth: 2).frame(width: 18, height: 18)
         if item.kind == .todo {
             Button(intent: ToggleTodoIntent(id: item.id)) {
-                Image(systemName: "circle").font(.system(size: 17, weight: .light))
-                    .foregroundStyle(pageColor(item).opacity(0.9))
-                    .frame(width: 24, height: 25)
+                ring.contentShape(Rectangle().inset(by: -6))
             }
             .buttonStyle(.plain)
         } else {
-            Image(systemName: item.kind == .milestone ? "diamond" : "flag")
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(pageColor(item))
-                .frame(width: 24, height: 25)
+            ring
         }
     }
 }
 
-/// 別忘了：橘色底區塊（明天截止的事、要帶的器材），最多 3 行
+/// 別忘了：深色底圓角區塊，橘色小標，第一行白字、之後淺灰
 struct ReminderBlock: View {
     let rows: [DayAgenda.Reminder]
     let hidden: Int
 
-    private let ink = Color.black.opacity(0.85)
-    private let inkSoft = Color.black.opacity(0.6)
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
-                Image(systemName: "bell.fill").font(.system(size: 10, weight: .bold))
-                Text("別忘了").font(.system(size: 12, weight: .heavy))
-                Spacer()
-                if hidden > 0 { Text("還有 \(hidden) 件").font(.system(size: 10, weight: .semibold)).foregroundStyle(inkSoft) }
-            }
-            .foregroundStyle(ink)
-            ForEach(rows) { r in
-                Link(destination: r.noteID.map { URL(string: "lazytodo://note/\($0.uuidString)")! } ?? pageDayURL(r.date)) {
-                    HStack(spacing: 6) {
-                        Text(r.text).font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
-                            .lineLimit(1).layoutPriority(2)
-                        Spacer(minLength: 4)
-                        Text(r.tag).font(.system(size: 11, weight: .medium)).foregroundStyle(inkSoft)
-                            .lineLimit(1).layoutPriority(3)
-                    }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("別忘了").font(.system(size: 11, weight: .bold)).foregroundStyle(WeekPalette.orange)
+                Spacer(minLength: 6)
+                // 草稿沒畫：超過 3 行的件數，11pt 淺灰
+                if hidden > 0 {
+                    Text("還有 \(hidden) 件").font(.system(size: 11)).foregroundStyle(WeekPalette.remindDim)
                 }
             }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+                Link(destination: r.noteID.map { URL(string: "lazytodo://note/\($0.uuidString)")! } ?? pageDayURL(r.date)) {
+                    Text(r.line).font(.system(size: 13))
+                        .foregroundStyle(i == 0 ? WeekPalette.text : WeekPalette.remindDim)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.top, i == 0 ? 3 : 2)
+            }
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WeekPalette.orange, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(WeekPalette.remindBG, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -202,71 +208,85 @@ struct WeekFocusView: View {
     let entry: PageEntry
 
     var body: some View {
-        let cal = Calendar.current
-        let items = entry.open(entry.today)
-        // 別忘了有 3 行時，今天少放一件，免得小螢幕擠不下
-        let cap = entry.reminders.count >= 3 ? 4 : 5
-        let shown = Array(items.prefix(cap))
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("週\(weekdayName(entry.today)) \(cal.component(.month, from: entry.today))/\(cal.component(.day, from: entry.today))")
-                    .font(.system(size: 17, weight: .bold)).foregroundStyle(WeekPalette.text)
-                Spacer()
-                Text("今天 \(items.count) 件")
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(WeekPalette.orange)
-            }
-            VStack(spacing: 0) {
-                if shown.isEmpty {
-                    Text("今天沒有要做的事").font(.system(size: 13)).foregroundStyle(WeekPalette.dim)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                } else {
-                    ForEach(shown) { TodayRow(item: $0, now: entry.date) }
-                    if items.count > shown.count {
-                        Text("還有 \(items.count - shown.count) 件")
-                            .font(.system(size: 10)).foregroundStyle(WeekPalette.faint)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 30)
-                    }
-                }
-            }
-            .padding(.top, 6)
-            Spacer(minLength: 6)
-            if !entry.reminders.isEmpty {
-                ReminderBlock(rows: entry.reminders, hidden: entry.hiddenReminders)
-                Spacer(minLength: 8)
-            }
-            HStack(spacing: 3) {
-                ForEach(entry.strip, id: \.self) { dayCell($0) }
-            }
+        // 今天清單放得下幾件就放幾件（最多 5）：大螢幕 4–5 件，小螢幕 iPhone 自動少放
+        ViewThatFits(in: .vertical) {
+            layout(cap: 5)
+            layout(cap: 4)
+            layout(cap: 3)
+            layout(cap: 2)
+            layout(cap: 1)
         }
         .environment(\.colorScheme, .dark)
     }
 
-    /// 一週的一天：星期、日期、件數；有專案期限標紅、里程碑用專案色
+    private func layout(cap: Int) -> some View {
+        let cal = Calendar.current
+        let items = entry.open(entry.today)
+        let shown = Array(items.prefix(cap))
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("週\(weekdayName(entry.today)) \(cal.component(.month, from: entry.today))/\(cal.component(.day, from: entry.today))")
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(WeekPalette.text)
+                Spacer()
+                Text("今天 \(items.count) 件")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(WeekPalette.orange)
+            }
+            Text("今天要做").font(.system(size: 11)).tracking(0.5).foregroundStyle(WeekPalette.gray)
+                .padding(.top, 10)
+            VStack(spacing: 0) {
+                if shown.isEmpty {
+                    Text("今天沒有要做的事").font(.system(size: 13)).foregroundStyle(WeekPalette.gray)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 7)
+                } else {
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { i, it in
+                        TodayRow(item: it, divider: i < shown.count - 1)
+                    }
+                    // 草稿沒畫：放不下的件數，用小標同款 11pt 灰字，對齊標題
+                    if items.count > shown.count {
+                        Text("還有 \(items.count - shown.count) 件")
+                            .font(.system(size: 11)).foregroundStyle(WeekPalette.gray)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 28).padding(.bottom, 2)
+                    }
+                }
+            }
+            .padding(.top, 4)
+            if !entry.reminders.isEmpty {
+                ReminderBlock(rows: entry.reminders, hidden: entry.hiddenReminders).padding(.top, 8)
+            }
+            HStack(spacing: 0) {
+                let days = Array(entry.strip.dropFirst())   // 明天起 6 天
+                ForEach(days.indices, id: \.self) { i in
+                    if i > 0 { Spacer(minLength: 0) }
+                    dayCell(days[i])
+                }
+            }
+            .padding(.top, 10)
+        }
+    }
+
+    /// 一週的一天：星期、日期、件數。有專案期限的那天橘色、有里程碑用專案色、其他紫色、沒事情「–」灰。
     private func dayCell(_ d: Date) -> some View {
         let cal = Calendar.current
-        let isToday = cal.isDate(d, inSameDayAs: entry.today)
         let open = entry.open(d)
-        var accent: Color? = nil
-        if open.contains(where: { $0.kind == .deadline }) {
-            accent = WeekPalette.red
-        } else if let m = open.first(where: { $0.kind == .milestone }) {
-            accent = pageColor(m)
+        let color: Color
+        if open.isEmpty {
+            color = WeekPalette.none
+        } else if open.contains(where: { $0.kind == .deadline }) {
+            color = WeekPalette.orange
+        } else if let m = open.first(where: { $0.kind == .milestone }), let key = m.colorKey {
+            color = DrawerColor.color(for: key)
+        } else {
+            color = WeekPalette.purple
         }
         return Link(destination: pageDayURL(d)) {
-            VStack(spacing: 2) {
-                Text(weekdayName(d)).font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(isToday ? WeekPalette.orange : WeekPalette.dim)
-                Text("\(cal.component(.day, from: d))").font(.system(size: 15, weight: .semibold, design: .rounded))
+            VStack(spacing: 1) {
+                Text(weekdayName(d)).font(.system(size: 10)).foregroundStyle(WeekPalette.gray)
+                Text("\(cal.component(.day, from: d))").font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(WeekPalette.text)
-                Text(open.isEmpty ? "·" : "\(open.count)")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .foregroundStyle(open.isEmpty ? WeekPalette.faint : (accent ?? WeekPalette.text.opacity(0.8)))
-                    .frame(minWidth: 20, minHeight: 15)
-                    .background((accent ?? .clear).opacity(open.isEmpty ? 0 : 0.22), in: Capsule())
+                Text(open.isEmpty ? "–" : "\(open.count)").font(.system(size: 10)).foregroundStyle(color)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 5)
-            .background(isToday ? Color.white.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(minWidth: 22)
         }
     }
 }

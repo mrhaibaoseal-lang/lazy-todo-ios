@@ -56,6 +56,13 @@ final class AgendaTests: XCTestCase {
                        DayAgenda.DueLabel(text: "里程碑", urgent: false))
     }
 
+    func testTodayTag() {
+        XCTAssertEqual(DayAgenda.todayTag(item(.todo, at(2026, 12, 11, 14, 0), time: true)), "14:00")
+        XCTAssertEqual(DayAgenda.todayTag(item(.todo, day(2026, 12, 11))), "今天截止")
+        XCTAssertEqual(DayAgenda.todayTag(item(.milestone, day(2026, 12, 11))), "今天截止")
+        XCTAssertEqual(DayAgenda.todayTag(item(.deadline, day(2026, 12, 11))), "今天截止")
+    }
+
     func testDueLabelWithDay() {
         let now = at(2026, 12, 11, 10, 0)
         XCTAssertEqual(DayAgenda.dueLabel(item(.todo, day(2026, 12, 12)), now: now, withDay: true).text, "明天截止")
@@ -78,6 +85,8 @@ final class AgendaTests: XCTestCase {
         let g = try! XCTUnwrap(r.shown.first { $0.kind == .gear })
         XCTAssertEqual(g.text, "器材：攝影機、腳架、麥克風 等 4 件")
         XCTAssertEqual(g.tag, "明天拍")
+        XCTAssertEqual(g.line, "明天拍片 · 帶 攝影機、腳架、麥克風 等 4 件")
+        XCTAssertEqual(r.shown.first?.line, "明天：事0")
         // 只有器材
         XCTAssertEqual(DayAgenda.reminders(tomorrow: [], gear: [gear], now: now).shown.count, 1)
         // 都沒有

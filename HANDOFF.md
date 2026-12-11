@@ -226,6 +226,13 @@
   - 共用邏輯在 `Shared/DayAgenda.swift`：`dueLabel`、`gearReminders`、`reminders`（有單元測試 `AgendaTests`）。
   - 實機要看：大型在小螢幕 iPhone 是否擠（高度預算約 320pt）、今天 5 件＋別忘了 3 行同時出現時；橘底上黑字是否清楚；器材行是否讀得到筆記（要有拍片抽屜、拍攝日期在今天或明天、器材單還有「要帶」狀態的行）。
 
+- **第四版（2026-12-11，使用者嫌第三版跟草稿差很多：中間被 Spacer 撐出兩大塊空白、別忘了亮橘底黑字、一週膠囊＋今天灰框）**：**以草稿為準**，草稿 `docs/design/widget-large-draft.html`、截圖 `docs/design/widget-large-draft.png`（3 倍），之後改大型「週」一律拿它對照，不要自己發揮。
+  - 由上往下緊排、不用 Spacer；多的空間留在最下面。今天清單用 `ViewThatFits` 試 5→1 件，放得下幾件放幾件（大 iPhone 約 4–5 件，小螢幕自動少放），放不下的在清單下面寫 11pt 灰字「還有 N 件」（對齊標題）。
+  - 配色字級照草稿：底 #1c1c1e；頂列 15pt 白／13pt 橘 #ff9f0a；小標「今天要做」11pt #8e8e93；每行 18pt 紫圈 #bf5af2（2pt 線）＋16pt 粗標題＋11pt 灰色清單／專案名＋右邊 12pt 紅 #ff453a「今天截止」或「14:00」（`DayAgenda.todayTag`，不寫「里程碑」），行間 1pt #2c2c2e 線；別忘了 #3a2a0a 圓角 12、11pt 橘粗小標、13pt 一行（第一行白、之後 #d1d1d6），文字來自 `Reminder.line`（「明天：器材單」「明天 08:00：開會」「明天拍片 · 帶 攝影機、腳架」）；一週＝明天起 6 天，星期 10pt 灰、日期 14pt 粗、件數 10pt（有專案期限橘、有里程碑用專案色（草稿 14 號的藍）、其他紫、沒事「–」#636366），沒膠囊、沒今天框。
+  - 草稿沒畫、但保留的功能，一律用草稿同一套字級配色：清單／專案名＝標題後 11pt #8e8e93；「還有 N 件」＝11pt 灰（別忘了區塊裡是標題列右邊 11pt #d1d1d6）；今天沒事＝「今天沒有要做的事」13pt 灰、跟一行同高；沒有別忘了＝整塊不出現，一週直接接上來；點標題／日期開行事曆那天、點別忘了開筆記。
+  - 只有待辦的圈圈能點完成（打勾後即時更新照舊走 ToggleTodoIntent）；里程碑、期限也畫紫圈但只顯示。TodayRow／ReminderBlock 只有大型用，中型「月」、小型沒動。
+  - 同一個 PR：App「今日」頁「今天的事」橫向卡片改成沒完成的排前面、已完成（劃掉）的排最後，同組內照時間（`TodayView.dayTodos`）；行事曆月／週／清單模式的當天清單同樣規則（`CalendarView.items(on:)`，里程碑、期限列仍在待辦前面）。小工具本來就不顯示已完成的（`DayAgenda.items` 也是沒完成的排前面）。
+
 ## AI 寫入後一鍵打開 App（2026-12-11，分支 claude/project-thread-tcn2dx）
 - 評估結論：iOS 不能讓 App 自己跳出來；自家 APNs 不可行（推播金鑰在 FlareStore 的開發者帳號，Feather 又改 Bundle ID）。Bark 推播評估過，使用者不想用 → 這次只做深連結，AI 回覆附連結讓使用者點。
 - `AppRouter.link(for:)`（`LazyTodo/Router.swift`）把 `lazytodo://` 解析成 `AppRouter.Link`；`RootView.handle` 照它導航。未知路由、格式錯誤（例如 note 的 id 不是 UUID）一律只開今日頁。

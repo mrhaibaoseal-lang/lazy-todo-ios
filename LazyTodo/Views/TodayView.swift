@@ -628,7 +628,11 @@ struct TodayView: View {
             if cal.isDate(d, inSameDayAs: selectedDay) { return true }
             return isToday && d < selectedDay && !t.isDone // 過期未完成的留在今天
         }
-        .sorted { ($0.dueDate ?? .distantPast) < ($1.dueDate ?? .distantPast) }
+        // 沒完成的排前面、已完成（劃掉）的排最後；同一組內照時間
+        .sorted { a, b in
+            if a.isDone != b.isDone { return !a.isDone }
+            return (a.dueDate ?? .distantPast) < (b.dueDate ?? .distantPast)
+        }
     }
 
     private var todoSection: some View {
