@@ -17,6 +17,7 @@ enum DayAgenda {
         let done: Bool
         let date: Date
         let hasTime: Bool
+        var subtitle: String? = nil   // 清單名稱／專案名稱
     }
 
     /// 週一開頭的日曆（App 的行事曆頁也是週一開頭）。
@@ -61,17 +62,17 @@ enum DayAgenda {
         for t in (try? context.fetch(todoDesc)) ?? [] {
             guard let d = t.dueDate, d >= from, d < to else { continue }
             add(Item(id: t.id, kind: .todo, title: t.title, colorKey: t.list?.colorKey,
-                     done: t.isDone, date: d, hasTime: t.hasTime))
+                     done: t.isDone, date: d, hasTime: t.hasTime, subtitle: t.list?.name))
         }
         let projDesc = FetchDescriptor<Project>(predicate: #Predicate { !$0.finished })
         for p in (try? context.fetch(projDesc)) ?? [] {
             for m in p.liveMilestones where m.date >= from && m.date < to {
                 add(Item(id: m.id, kind: .milestone, title: m.title, colorKey: p.colorKey,
-                         done: m.done, date: m.date, hasTime: false))
+                         done: m.done, date: m.date, hasTime: false, subtitle: p.name))
             }
             if let dl = p.deadline, dl >= from, dl < to {
                 add(Item(id: p.id, kind: .deadline, title: "\(p.name) \(p.deadlineLabel)", colorKey: p.colorKey,
-                         done: false, date: dl, hasTime: false))
+                         done: false, date: dl, hasTime: false, subtitle: "期限"))
             }
         }
         for k in out.keys {
