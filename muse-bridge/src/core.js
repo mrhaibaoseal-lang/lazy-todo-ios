@@ -19,8 +19,9 @@
 // 另外：起床 App 的解鎖訊號在 wake.js（/wake/*、lazytodo_wake_status）。
 
 import { handleWake, WAKE_TOOLS, callWakeTool } from "./wake.js";
+import { handleOpen, openURL, OPEN_TARGETS } from "./open.js";
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 export const LIMITS = {
   title: 200,
   body: 20000,
@@ -864,6 +865,21 @@ export const TOOLS = [
       required: ["ids"],
     },
   },
+  {
+    name: "lazytodo_open_link",
+    title: "一鍵打開 App 的連結",
+    description:
+      "Get an https link that opens one of the user's iPhone apps when tapped (chat apps strip custom schemes like lazytodo://, so use this https link instead). " +
+      "Read-only: it returns a URL and changes nothing. Codes: i = LazyTodo inbox (pending confirmations / just imported), t = LazyTodo today page, " +
+      "f = Feather, s = 打工薪水帳 (ShiftPay) pending confirmations, b = ImbrokeAF pending confirmations. " +
+      "Use it after writing with another app's tools (e.g. ShiftPay) and put the link at the end of your reply. " +
+      "lazytodo_add / lazytodo_change already include the LazyTodo link themselves. Do not share the link outside this chat.",
+    inputSchema: {
+      type: "object",
+      properties: { code: { type: "string", enum: Object.keys(OPEN_TARGETS) } },
+      required: ["code"],
+    },
+  },
 ];
 TOOLS.push(...WAKE_TOOLS);
 
@@ -943,7 +959,7 @@ export function filterSnapshot(snap, section = "all", query = "") {
   return out;
 }
 
-async function callTool(db, name, args, source = "muse") {
+async function callTool(db, name, args, source = "muse", openLinks = {}) {
   if (name === "lazytodo_add") {
     const items = Array.isArray(args?.items) ? args.items : args?.title ? [args] : [];
     if (!items.length) return toolText("items 是空的", true);
@@ -960,6 +976,7 @@ async function callTool(db, name, args, source = "muse") {
     if (ok.length) lines.push(`已放進 LazyTodo 收件匣 ${ok.length} 筆：${ok.join("、")}。使用者下次打開 App 就會匯入。`);
     if (dup.length) lines.push(`${dup.length} 筆 ${LIMITS.dedupMinutes} 分鐘內已經送過一樣的，沒有重複放：${dup.join("、")}`);
     if (bad.length) lines.push(`沒放進去 ${bad.length} 筆：${bad.join("；")}`);
+    if (ok.length && openLinks.i) lines.push(openHint(openLinks.i));
     return toolText(lines.join("\n"), ok.length === 0 && dup.length === 0);
   }
   if (name === "lazytodo_change") {
@@ -981,6 +998,7 @@ async function callTool(db, name, args, source = "muse") {
     if (confirm.length) lines.push(`${confirm.length} 個動作要使用者在 App 裡按確認才會執行：${confirm.join("、")}。請告訴使用者打開 LazyTodo 確認。`);
     if (dup.length) lines.push(`${dup.length} 個 ${LIMITS.dedupMinutes} 分鐘內已經送過一樣的，沒有重複排：${dup.join("、")}`);
     if (bad.length) lines.push(`沒排進去 ${bad.length} 個：${bad.join("；")}`);
+    if ((ok.length || confirm.length) && openLinks.i) lines.push(openHint(openLinks.i));
     return toolText(lines.join("\n"), ok.length === 0 && confirm.length === 0 && dup.length === 0);
   }
   if (name === "lazytodo_read_snapshot") {
@@ -1014,11 +1032,23 @@ async function callTool(db, name, args, source = "muse") {
     if (r.unknown.length) lines.push(`${r.unknown.length} 筆找不到這個收件匣 id：${r.unknown.join("、")}`);
     return toolText(lines.join("\n"), r.cancelled.length === 0);
   }
+  if (name === "lazytodo_open_link") {
+    const code = typeof args?.code === "string" ? args.code.trim() : "";
+    if (!Object.hasOwn(OPEN_TARGETS, code)) return toolText(`沒有這個代號：${code || "（空的）"}。可用：${Object.keys(OPEN_TARGETS).join("、")}`, true);
+    const link = openLinks[code];
+    if (!link) return toolText("轉址頁還沒啟用（Worker 沒設定 OPEN_SECRET），請使用者自己打開 App。", true);
+    return toolText(JSON.stringify({ code, app: OPEN_TARGETS[code].name, url: link, markdown: `[打開${OPEN_TARGETS[code].name}](${link})` }));
+  }
   if (WAKE_TOOLS.some((t) => t.name === name)) return callWakeTool(db, name, args);
   return toolText(`沒有這個工具：${name}`, true);
 }
 
-async function handleRpc(db, msg, source = "muse") {
+/** 寫入成功後給 AI 的提示：附 https 轉址連結，使用者點了就打開 App 到待確認／剛匯入。 */
+function openHint(link) {
+  return `請在回覆最後附上這個連結讓使用者一鍵打開 App 匯入：[打開懶人待辦](${link})`;
+}
+
+async function handleRpc(db, msg, source = "muse", openLinks = {}) {
   if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return rpcError(msg?.id, -32600, "Invalid Request");
   const isNotification = msg.id === undefined || msg.id === null;
   if (isNotification) return null; // notifications/initialized 等，不用回
@@ -1046,7 +1076,7 @@ async function handleRpc(db, msg, source = "muse") {
       return rpcResult(msg.id, { tools: TOOLS });
     case "tools/call":
       try {
-        return rpcResult(msg.id, await callTool(db, p.name, p.arguments || {}, source));
+        return rpcResult(msg.id, await callTool(db, p.name, p.arguments || {}, source, openLinks));
       } catch (e) {
         return rpcResult(msg.id, toolText(`伺服器錯誤：${e?.message || e}`, true));
       }
@@ -1066,6 +1096,9 @@ async function handleMcp(request, env, pathToken) {
   if (!caller) {
     return json(rpcError(null, -32001, "unauthorized"), 401, { "www-authenticate": 'Bearer realm="lazytodo-muse"' });
   }
+  // 打開 App 的 https 連結（沒設 OPEN_SECRET 就全部是 null）：寫入成功時附給 AI、lazytodo_open_link 用
+  const origin = new URL(request.url).origin;
+  const openLinks = Object.fromEntries(Object.keys(OPEN_TARGETS).map((c) => [c, openURL(env, origin, c)]));
   if (request.method === "GET") return new Response("SSE stream not supported", { status: 405, headers: { allow: "POST" } });
   if (request.method === "DELETE") return new Response(null, { status: 204 });
   if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST" } });
@@ -1073,10 +1106,10 @@ async function handleMcp(request, env, pathToken) {
   let body;
   try { body = await request.json(); } catch { return json(rpcError(null, -32700, "Parse error"), 400); }
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map((m) => handleRpc(db, m, caller)))).filter(Boolean);
+    const out = (await Promise.all(body.map((m) => handleRpc(db, m, caller, openLinks)))).filter(Boolean);
     return out.length ? json(out) : new Response(null, { status: 202 });
   }
-  const out = await handleRpc(db, body, caller);
+  const out = await handleRpc(db, body, caller, openLinks);
   return out ? json(out) : new Response(null, { status: 202 });
 }
 
@@ -1086,6 +1119,8 @@ export async function handle(request, env) {
   {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
+    // https 轉址頁（不碰 D1、不需要 token），見 open.js
+    if (path === "/o" || path.startsWith("/o/")) return handleOpen(request, env, path);
     if (!env.DB) return json({ error: "D1 binding DB is missing" }, 500);
     await ensureSchema(env.DB);
 
