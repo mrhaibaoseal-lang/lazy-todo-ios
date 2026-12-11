@@ -126,6 +126,12 @@ enum DayAgenda {
         return DueLabel(text: (withDay ? word + " · " : "") + "里程碑" + tail, urgent: false)
     }
 
+    /// 大「週」今天清單右邊的紅字：有時間的待辦寫「14:00」，其他（沒時間的待辦、里程碑、期限）一律「今天截止」。
+    /// 不寫「里程碑」這種類型。只給今天的事用。
+    static func todayTag(_ it: Item) -> String {
+        it.kind == .todo && it.hasTime ? timeText(it.date) : "今天截止"
+    }
+
     // MARK: 別忘了（明天截止的事、要帶的器材）
 
     /// 拍片筆記（今天或明天拍）還沒裝箱的器材；舊的勾選清單就用沒勾的。
@@ -168,6 +174,8 @@ enum DayAgenda {
         let tag: String
         let date: Date
         let noteID: UUID?
+        /// 大「週」別忘了區塊的一行：「明天：器材單」「明天 08:00：開會」「明天拍片 · 帶 攝影機、腳架」
+        let line: String
     }
 
     /// 明天截止的事＋要帶的器材，最多 limit 行：兩種都有就器材至少留一行。
@@ -178,14 +186,17 @@ enum DayAgenda {
         let dueSlots = min(tomorrow.count, limit - gearSlots)
         var rows: [Reminder] = tomorrow.prefix(dueSlots).map {
             let label = dueLabel($0, now: now, withDay: true)
-            return Reminder(id: "d.\($0.id)", kind: .due, text: $0.title, tag: label.text, date: $0.date, noteID: nil)
+            let when = $0.kind == .todo && $0.hasTime ? "明天 " + timeText($0.date) : "明天"
+            return Reminder(id: "d.\($0.id)", kind: .due, text: $0.title, tag: label.text, date: $0.date, noteID: nil,
+                            line: "\(when)：\($0.title)")
         }
         rows += gear.prefix(gearSlots).map { g in
             let shown = g.names.prefix(3).joined(separator: "、")
             let more = g.names.count > 3 ? " 等 \(g.names.count) 件" : ""
             let day = calendar.isDate(g.date, inSameDayAs: today) ? "今天拍" : "明天拍"
             return Reminder(id: "g.\(g.id)", kind: .gear, text: (g.isChecklist ? "清單：" : "器材：") + shown + more,
-                            tag: day, date: g.date, noteID: g.id)
+                            tag: day, date: g.date, noteID: g.id,
+                            line: day + "片 · " + (g.isChecklist ? "清單 " : "帶 ") + shown + more)
         }
         return (rows, tomorrow.count + gear.count - rows.count)
     }
