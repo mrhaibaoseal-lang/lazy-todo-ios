@@ -50,7 +50,11 @@ struct CalendarView: View {
             guard t.showInCalendar, let d = t.dueDate else { return false }
             return cal.isDate(d, inSameDayAs: day)
         }
-        .sorted { ($0.dueDate ?? .distantPast) < ($1.dueDate ?? .distantPast) }
+        // 沒完成的排前面、已完成（劃掉）的排最後；同一組內照時間（月、週、清單模式的當天清單都走這裡）
+        .sorted { a, b in
+            if a.isDone != b.isDone { return !a.isDone }
+            return (a.dueDate ?? .distantPast) < (b.dueDate ?? .distantPast)
+        }
         for p in projects where !p.finished {
             r.milestones += p.liveMilestones.filter { cal.isDate($0.date, inSameDayAs: day) }
             if let dl = p.deadline, cal.isDate(dl, inSameDayAs: day) { r.deadlines.append(p) }
