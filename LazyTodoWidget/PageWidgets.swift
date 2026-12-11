@@ -10,14 +10,13 @@ import AppIntents
 struct PageEntry: TimelineEntry {
     let date: Date
     let noAppGroup: Bool
-    let strip: [Date]                // 週：今天起 7 天（大型畫面用明天起 6 天）
+    let strip: [Date]                // 今天起 7 天（大型「這週」改用後天起，見 WeekFocusView.weekDays）
     let reminders: [DayAgenda.Reminder]   // 週：別忘了（明天截止的事＋要帶的器材）
     let hiddenReminders: Int
     let byDay: [Date: [DayAgenda.Item]]
     let monthDays: [Date]
     let monthStart: Date
     let upcoming: [DayAgenda.Item]   // 月：接下來的期限
-    var later: [DayAgenda.Item] = [] // 週：後天起的事（一週下面的「接下來」）
 
     var today: Date { Calendar.current.startOfDay(for: date) }
     /// 沒完成的（已完成不顯示）
@@ -46,15 +45,10 @@ enum PageData {
             .flatMap { k in (byDay[k] ?? []).filter { !$0.done } }
             .prefix(3)
         let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today
-        let dayAfter = cal.date(byAdding: .day, value: 2, to: today) ?? today
-        let later = byDay.keys.filter { $0 >= dayAfter }.sorted()
-            .flatMap { k in (byDay[k] ?? []).filter { !$0.done } }
-            .prefix(8)
         let r = DayAgenda.reminders(tomorrow: (byDay[tomorrow] ?? []).filter { !$0.done },
                                     gear: DayAgenda.gearReminders(now: now, in: ctx), now: now)
         return PageEntry(date: now, noAppGroup: false, strip: strip, reminders: r.shown, hiddenReminders: r.hidden,
-                         byDay: byDay, monthDays: monthDays, monthStart: monthStart, upcoming: Array(upcoming),
-                         later: Array(later))
+                         byDay: byDay, monthDays: monthDays, monthStart: monthStart, upcoming: Array(upcoming))
     }
 
     static func sample() -> PageEntry {
@@ -75,8 +69,7 @@ enum PageData {
         return PageEntry(date: now, noAppGroup: false, strip: strip, reminders: r.shown, hiddenReminders: r.hidden,
                          byDay: byDay, monthDays: DayAgenda.monthGrid(containing: now),
                          monthStart: cal.dateInterval(of: .month, for: now)?.start ?? today,
-                         upcoming: byDay.keys.sorted().flatMap { byDay[$0] ?? [] }.prefix(3).map { $0 },
-                         later: byDay.keys.filter { $0 >= strip[2] }.sorted().flatMap { byDay[$0] ?? [] })
+                         upcoming: byDay.keys.sorted().flatMap { byDay[$0] ?? [] }.prefix(3).map { $0 })
     }
 }
 
@@ -215,25 +208,29 @@ struct WeekFocusView: View {
     let entry: PageEntry
 
     var body: some View {
-        // 由大到小試，第一個放得下的就用：今天清單（最多 5）優先，「接下來」先被縮掉，
-        // 所以先固定今天的件數、把接下來從多試到 0，再少放一件今天。只放整行，不會裁半行。
+        // 由大到小試，第一個放得下的就用：今天清單（最多 5）優先，「這週」先被縮掉，
+        // 所以先固定今天的件數、把這週從 6 天試到 0 天，再少放一件今天。只放整行，不會裁半行。
         ViewThatFits(in: .vertical) {
-            ForEach(fits, id: \.self) { layout(cap: $0.cap, next: $0.next) }
+            ForEach(fits, id: \.self) { layout(cap: $0.cap, days: $0.days) }
         }
         .environment(\.colorScheme, .dark)
     }
 
-    private struct Fit: Hashable { let cap: Int; let next: Int }
+    private struct Fit: Hashable { let cap: Int; let days: Int }
 
     private var fits: [Fit] {
         let maxCap = max(1, min(5, entry.open(entry.today).count))
-        let maxNext = min(6, entry.later.count)
         return stride(from: maxCap, through: 1, by: -1).flatMap { c in
-            stride(from: maxNext, through: 0, by: -1).map { Fit(cap: c, next: $0) }
+            stride(from: 6, through: 0, by: -1).map { Fit(cap: c, days: $0) }
         }
     }
 
-    private func layout(cap: Int, next: Int) -> some View {
+    /// 這週：後天起連續 n 天（明天已在「別忘了」）
+    private func weekDays(_ n: Int) -> [Date] {
+        (0..<n).compactMap { Calendar.current.date(byAdding: .day, value: $0 + 2, to: entry.today) }
+    }
+
+    private func layout(cap: Int, days: Int) -> some View {
         let cal = Calendar.current
         let items = entry.open(entry.today)
         let shown = Array(items.prefix(cap))
@@ -268,62 +265,52 @@ struct WeekFocusView: View {
             if !entry.reminders.isEmpty {
                 ReminderBlock(rows: entry.reminders, hidden: entry.hiddenReminders).padding(.top, 8)
             }
-            HStack(spacing: 0) {
-                let days = Array(entry.strip.dropFirst())   // 明天起 6 天
-                ForEach(days.indices, id: \.self) { i in
-                    if i > 0 { Spacer(minLength: 0) }
-                    dayCell(days[i])
-                }
-            }
-            .padding(.top, 10)
-            if next > 0 { laterSection(Array(entry.later.prefix(next))) }
+            if days > 0 { weekList(weekDays(days)) }
         }
     }
 
-    /// 接下來：細線＋「接下來」小標，每行左邊固定寬灰色「12/14 一」、右邊 13pt 白字（照 docs/design/widget-large-next.png）
-    private func laterSection(_ rows: [DayAgenda.Item]) -> some View {
-        let cal = Calendar.current
-        return VStack(alignment: .leading, spacing: 0) {
-            Rectangle().fill(WeekPalette.rule).frame(height: 1).padding(.top, 12)
-            Text("接下來").font(.system(size: 11)).tracking(0.5).foregroundStyle(WeekPalette.gray)
-                .padding(.top, 8).padding(.bottom, 4)
-            ForEach(rows) { it in
-                Link(destination: pageDayURL(it.date)) {
-                    HStack(spacing: 10) {
-                        Text("\(cal.component(.month, from: it.date))/\(cal.component(.day, from: it.date)) \(weekdayName(it.date))")
-                            .font(.system(size: 13)).foregroundStyle(WeekPalette.gray)
-                            .lineLimit(1).frame(width: 54, alignment: .leading)
-                        Text(it.title).font(.system(size: 13)).foregroundStyle(WeekPalette.text).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 4)
+    /// 這週（照 docs/design/widget-large-week-list.png）：灰色小標，每天一行
+    /// 左邊固定寬「日 13」、6pt 色點、那天的事用「、」接成一行；沒事只寫灰色「–」。行間細線，最後一行沒有。
+    private func weekList(_ days: [Date]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("這週").font(.system(size: 11)).tracking(0.5).foregroundStyle(WeekPalette.gray)
+                .padding(.top, 10).padding(.bottom, 2)
+            ForEach(Array(days.enumerated()), id: \.element) { i, d in
+                weekRow(d).overlay(alignment: .bottom) {
+                    if i < days.count - 1 { Rectangle().fill(WeekPalette.rule).frame(height: 1) }
                 }
             }
         }
     }
 
-    /// 一週的一天：星期、日期、件數。有專案期限的那天橘色、有里程碑用專案色、其他紫色、沒事情「–」灰。
-    private func dayCell(_ d: Date) -> some View {
-        let cal = Calendar.current
+    /// 那天的色點：有專案期限橘、有里程碑用專案色、其他紫
+    private func dotColor(_ open: [DayAgenda.Item]) -> Color {
+        if open.contains(where: { $0.kind == .deadline }) { return WeekPalette.orange }
+        if let m = open.first(where: { $0.kind == .milestone }), let key = m.colorKey { return DrawerColor.color(for: key) }
+        return WeekPalette.purple
+    }
+
+    private func weekRow(_ d: Date) -> some View {
         let open = entry.open(d)
-        let color: Color
-        if open.isEmpty {
-            color = WeekPalette.none
-        } else if open.contains(where: { $0.kind == .deadline }) {
-            color = WeekPalette.orange
-        } else if let m = open.first(where: { $0.kind == .milestone }), let key = m.colorKey {
-            color = DrawerColor.color(for: key)
-        } else {
-            color = WeekPalette.purple
-        }
         return Link(destination: pageDayURL(d)) {
-            VStack(spacing: 1) {
-                Text(weekdayName(d)).font(.system(size: 10)).foregroundStyle(WeekPalette.gray)
-                Text("\(cal.component(.day, from: d))").font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(WeekPalette.text)
-                Text(open.isEmpty ? "–" : "\(open.count)").font(.system(size: 10)).foregroundStyle(color)
+            HStack(spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(weekdayName(d)).font(.system(size: 10)).foregroundStyle(WeekPalette.gray)
+                    Text("\(Calendar.current.component(.day, from: d))").font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(WeekPalette.text)
+                }
+                .frame(width: 44, alignment: .leading)
+                if open.isEmpty {
+                    Text("–").font(.system(size: 13)).foregroundStyle(WeekPalette.none)
+                } else {
+                    Circle().fill(dotColor(open)).frame(width: 6, height: 6)
+                    Text(open.map(\.title).joined(separator: "、"))
+                        .font(.system(size: 13)).foregroundStyle(WeekPalette.text)
+                        .lineLimit(1).truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
             }
-            .frame(minWidth: 22)
+            .padding(.vertical, 5)
         }
     }
 }
