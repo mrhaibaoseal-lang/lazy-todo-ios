@@ -233,6 +233,17 @@
   - 只有待辦的圈圈能點完成（打勾後即時更新照舊走 ToggleTodoIntent）；里程碑、期限也畫紫圈但只顯示。TodayRow／ReminderBlock 只有大型用，中型「月」、小型沒動。
   - 同一個 PR：App「今日」頁「今天的事」橫向卡片改成沒完成的排前面、已完成（劃掉）的排最後，同組內照時間（`TodayView.dayTodos`）；行事曆月／週／清單模式的當天清單同樣規則（`CalendarView.items(on:)`，里程碑、期限列仍在待辦前面）。小工具本來就不顯示已完成的（`DayAgenda.items` 也是沒完成的排前面）。
 
+- **第四版補：一週那排換成「這週」直排（2026-12-11，build 122 實機下方約 1/3 空白）**：草稿 `docs/design/widget-large-week-list.html`／`.png`（使用者看過說很好）。曾試過在一週下面加「接下來」，但中型「月」已經有「接下來」，使用者不要重複，所以沒採用。
+  - 一週（星期／日期／件數三行）拿掉，改成「這週」11pt 灰小標（上 10 下 2）＋後天起每天一行（明天已在別忘了）：左邊固定 44pt「日 13」（10pt 灰星期＋14pt 粗白日期）、6pt 色點（有專案期限橘、有里程碑用專案色、其他紫）、13pt 白字那天沒完成的事用「、」接成一行、尾端截斷；沒事只寫 #636366「–」不畫點。行上下各 5，行間 1pt #2c2c2e，最後一行沒線。點一行開行事曆那天。
+  - 行數：`ViewThatFits` 依序試（今天件數 5→1）×（這週 6→0 天），先縮這週、再縮今天，只放整行。
+  - **填滿（使用者 iPhone 16 Plus／iOS 27 實測大型 364×379–382pt，build 122 底部空約 128pt）**：草稿 `docs/design/widget-large-week-16plus.html`／`.png`（364×382 實寸）。「週」關掉系統邊距（`contentMarginsDisabled`），自己留上下 14、左右 16；今天的行最高長到 44、這週的行最高 36，選好行數後多的高度由這些行按比例分掉，不再空在底部（行數少到全部長滿上限才會剩空白）。圈圈和標題間距 8、「今天 N 件」一般字重、別忘了各行不另加上距，照新草稿。
+  - 中型「月」沒改：364×170 扣掉系統邊距後內容約 332×138，月曆約 131–133pt、接下來約 125pt，已接近填滿。
+- **iOS 27 直式特大（2026-12-11）**：CI 兩個 job 的 runner 從 `macos-26`（Xcode 26.6／iOS 26.5 SDK）換成 GitHub 的 `xcode-27`（預設 Xcode 27.1、iOS 27.1 SDK，有 gh／jq／brew；Feather 發佈 action 不受影響）。App 最低版本仍是 iOS 17。
+  - 「週」小工具 `supportedFamilies` 在 iOS 27 以上多 `.systemExtraLargePortrait`（`WeekFocusWidget.families`），舊版只有大型。
+  - 版面照使用者確認的草稿 `docs/design/widget-xl-draft.html`／`.png`（364×594）：上半＝大型內容（`WeekTopSection`，字級間距用 `WeekMetrics.xl`：日期 19、件數 15、小標 12、標題 17、這週 14，分隔線 #3a3a3c，上 16 左右 18 下 6），細線左右縮 18，下半固定 170＝`XLBottom`：左 150 寬月曆（12 月 13pt 紅、星期 9pt、格高 19、今天白底黑字 16 圓、過去灰、最多 2 點），右「接下來」3 件（3pt 色條、14pt 粗標題、11pt 灰「12/23 週三」），從這週最後一天之後開始。
+  - 大型、特大共用 `WeekTopSection`／`TodayRow`／`ReminderBlock`，差別只在 `WeekMetrics`；行數同樣用 `ViewThatFits` 決定、多的高度分給行。
+  - 使用者長按選單在改版前就出現特大型的原因沒查清楚（程式當時沒宣告）；實機看特大型時順便確認。
+
 ## AI 寫入後一鍵打開 App（2026-12-11，分支 claude/project-thread-tcn2dx）
 - 評估結論：iOS 不能讓 App 自己跳出來；自家 APNs 不可行（推播金鑰在 FlareStore 的開發者帳號，Feather 又改 Bundle ID）。Bark 推播評估過，使用者不想用 → 這次只做深連結，AI 回覆附連結讓使用者點。
 - `AppRouter.link(for:)`（`LazyTodo/Router.swift`）把 `lazytodo://` 解析成 `AppRouter.Link`；`RootView.handle` 照它導航。未知路由、格式錯誤（例如 note 的 id 不是 UUID）一律只開今日頁。

@@ -16,7 +16,8 @@ final class AIUITests: XCTestCase {
     }
 
     private func text(_ s: String) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch
+        // iOS 27 起清單列裡的字常被合併成按鈕／儲存格，不一定是 staticText，所以找任何元素的文字
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch
     }
 
     private func letters() -> String {
@@ -39,7 +40,9 @@ final class AIUITests: XCTestCase {
         save.tap()
         XCTAssertTrue(text("存了").waitForExistence(timeout: 15), "存完沒有提示")
 
-        app.tabBars.buttons["待辦"].tap()
+        // iOS 27 的分頁列不再是 tabBar 元素，找不到就直接找分頁按鈕
+        let todos = app.tabBars.buttons["待辦"]
+        if todos.waitForExistence(timeout: 5) { todos.tap() } else { app.buttons["待辦"].firstMatch.tap() }
         XCTAssertTrue(text("買電池\(id)").waitForExistence(timeout: 30), "拆出來的待辦沒有出現在待辦頁")
     }
 

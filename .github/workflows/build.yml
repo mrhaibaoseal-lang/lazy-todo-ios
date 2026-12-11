@@ -43,7 +43,7 @@ concurrency:
 jobs:
   test:
     if: github.event_name == 'pull_request'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -130,7 +130,7 @@ jobs:
           if-no-files-found: ignore
 
   build:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 40
     env:
       ARCHIVE_PATH: build/LazyTodo.xcarchive

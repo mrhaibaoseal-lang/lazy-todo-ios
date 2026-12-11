@@ -25,7 +25,8 @@ final class LazyTodoUITests: XCTestCase {
     }
 
     private func text(_ s: String) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch
+        // iOS 27 起清單列裡的字常被合併成按鈕／儲存格，不一定是 staticText，所以找任何元素的文字
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch
     }
 
     private func goTab(_ name: String) {
@@ -63,7 +64,10 @@ final class LazyTodoUITests: XCTestCase {
     func testLaunchesAndAllTabsOpen() {
         for name in ["今日", "待辦", "行事曆", "筆記", "今日"] {
             goTab(name)
-            XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 5), "切到「\(name)」之後畫面不見了")
+            // iOS 27 的分頁列不再以 tabBar 元素出現（Xcode 27 起），改成看分頁按鈕還在不在
+            let tabStillThere = app.tabBars.firstMatch.waitForExistence(timeout: 5)
+                || app.buttons[name].firstMatch.waitForExistence(timeout: 5)
+            XCTAssertTrue(tabStillThere, "切到「\(name)」之後畫面不見了")
             XCTAssertEqual(app.state, .runningForeground, "切到「\(name)」之後 App 閃退")
         }
     }
