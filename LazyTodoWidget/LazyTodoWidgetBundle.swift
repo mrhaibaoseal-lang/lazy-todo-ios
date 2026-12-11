@@ -7,6 +7,7 @@ import AppIntents
 @main
 struct LazyTodoWidgetBundle: WidgetBundle {
     var body: some Widget {
+        AgendaWidget()
         TodayWidget()
         LatestNotesWidget()
         QuickAddWidget()

@@ -30,6 +30,8 @@ struct RootView: View {
         .environmentObject(router)
         .onOpenURL(perform: handle)
         .onChange(of: scenePhase) { _, phase in
+            // 小工具上打勾的待辦：先補做重複待辦的下一次，下面重排提醒才會算進去
+            if phase == .active { TodoOps.applyWidgetToggles(context) }
             // 回到背景或回到前景時，重排回顧提醒（日期前提醒、拍片前一天、草稿）
             if phase == .active || phase == .background {
                 Task { await ReviewScheduler.reschedule(context) }
@@ -43,7 +45,10 @@ struct RootView: View {
                 MuseSync.shared.uploadSnapshotOnLeave(context: context)
             }
         }
-        .task { await MuseSync.shared.sync(context: context) }
+        .task {
+            TodoOps.applyWidgetToggles(context)
+            await MuseSync.shared.sync(context: context)
+        }
         .fullScreenCover(isPresented: $rec.showUI) {
             ClassFlowView(preselect: rec.preselectCourse) { note in
                 // 下課：等課堂畫面收起來，再打開剛建好的筆記
@@ -97,7 +102,11 @@ struct RootView: View {
         case "todos":
             router.tab = AppRouter.todos
         case "calendar":
+            // lazytodo://calendar/2026-12-15（小工具點日期）開到那天
             router.tab = AppRouter.calendar
+            if let day = AppRouter.parseDay(url.lastPathComponent) {
+                router.calendarDay = day
+            }
         case "class":
             // lazytodo://class（控制中心、捷徑）、lazytodo://class/camera（動態島「拍簡報」）
             rec.open(camera: url.lastPathComponent == "camera")

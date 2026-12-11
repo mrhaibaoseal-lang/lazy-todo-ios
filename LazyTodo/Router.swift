@@ -7,4 +7,13 @@ final class AppRouter: ObservableObject {
 
     @Published var tab = AppRouter.today
     @Published var quickTick = 0
+    /// 小工具點日期：行事曆頁跳到這天（處理完設回 nil）
+    @Published var calendarDay: Date?
+
+    /// "2026-12-15" → 當地那天 0 點
+    static func parseDay(_ s: String) -> Date? {
+        let p = s.split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3 else { return nil }
+        return Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))
+    }
 }

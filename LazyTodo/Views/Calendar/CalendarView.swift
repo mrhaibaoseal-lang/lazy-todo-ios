@@ -4,6 +4,7 @@ import SwiftData
 /// 行事曆 C1：整月月曆（週一開頭）＋選中那天的清單。
 struct CalendarView: View {
     @Environment(\.modelContext) private var context
+    @EnvironmentObject private var router: AppRouter
     @Query(sort: \TodoItem.createdAt) private var todos: [TodoItem]
     @Query private var projects: [Project]
     @Query private var notes: [Note]
@@ -119,6 +120,8 @@ struct CalendarView: View {
             .sheet(item: $openedProject) { p in NavigationStack { ProjectDetailView(project: p) } }
             .sheet(item: $openedNote) { NoteDetailSheet(note: $0) }
             .sheet(isPresented: $showAdd) { CalendarAddSheet(day: selected) }
+            .onAppear(perform: jumpFromWidget)
+            .onChange(of: router.calendarDay) { _, _ in jumpFromWidget() }
         }
     }
 
@@ -177,6 +180,15 @@ struct CalendarView: View {
             comps.day = min(day, maxDay)
             selected = cal.date(from: comps) ?? m
         }
+    }
+
+    /// 小工具點了某天：切到月檢視並選那天。
+    private func jumpFromWidget() {
+        guard let d = router.calendarDay else { return }
+        router.calendarDay = nil
+        if mode == .agenda { mode = .month }
+        month = Self.firstOfMonth(d)
+        selected = cal.startOfDay(for: d)
     }
 
     private func goToday() {

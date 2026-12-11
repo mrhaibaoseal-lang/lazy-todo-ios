@@ -203,3 +203,12 @@
   - 重複待辦：`TodoItem.spawnedNextID`；取消完成時，產生的下一次沒被動過（沒完成、標題備註沒改、子項目沒勾）就收回；Muse 復原「完成」也會收回。
 - 測試：`muse-bridge/test`（17 項）、`MuseBridgeTests`（名稱比對、回報、makeTodo、花費器材課程修改與復原、快照欄位）、`DateParserTests`（新 5 組）、`RoleAndRepeatTests`（抽屜改名、遷移、重複待辦收回）。
 - 部署：Worker 由 Workers Builds 接 main 自動部署，不用手動；舊 App 版本照樣能用（results 欄位是選填）。
+
+## 小工具「本週＋本月」（2026-12-11）
+- 草稿 https://claude.ai/artifact/JtmX2wdHvrpBXAv1enqh9Q （使用者要本週在上、本月在下；週一開頭；可直接打勾；小點只算待辦和專案）。
+- `Shared/DayAgenda.swift`：某天有哪些事（規則同行事曆頁：待辦要有日期且 showInCalendar；未完成專案的里程碑與期限；不含筆記）、週一開頭的本週／月曆格。`WidgetToggles`：小工具打勾先寫資料庫、記在 App Group `lazytodo.widgetToggles`，並取消那件待辦的待發提醒。
+- `TodoOps.applyWidgetToggles`：App 啟動／回前景時補做重複待辦的下一次，接著原本的提醒重排。
+- `LazyTodoWidget/AgendaWidget.swift`：大（本週 7 行每天 2 件＋N、本月點點月曆）、中（本週七欄每天 3 件）、小（本月月曆）。待辦是 `Button(intent: ToggleTodoIntent)`，里程碑菱形、期限旗子只顯示。時間線：現在＋午夜各一筆，30 分鐘後再讀。
+- 深連結 `lazytodo://calendar/YYYY-MM-DD` → `AppRouter.calendarDay` → 行事曆跳到那天（清單模式會切回月）。
+- 舊的「今日待辦／最新筆記／快速輸入」保留。
+- 實機未驗證：小工具上打勾後 App 畫面是否立刻更新（跨程序的 SwiftData 快取）、大型在小螢幕 iPhone 是否擠。
