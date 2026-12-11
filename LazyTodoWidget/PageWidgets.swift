@@ -175,10 +175,18 @@ struct TodayRow: View {
 /// 別忘了：深色底圓角區塊，橘色小標，第一行白字、之後淺灰
 struct ReminderBlock: View {
     let rows: [DayAgenda.Reminder]
+    let hidden: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("別忘了").font(.system(size: 11, weight: .bold)).foregroundStyle(WeekPalette.orange)
+            HStack(alignment: .firstTextBaseline) {
+                Text("別忘了").font(.system(size: 11, weight: .bold)).foregroundStyle(WeekPalette.orange)
+                Spacer(minLength: 6)
+                // 草稿沒畫：超過 3 行的件數，11pt 淺灰
+                if hidden > 0 {
+                    Text("還有 \(hidden) 件").font(.system(size: 11)).foregroundStyle(WeekPalette.remindDim)
+                }
+            }
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
                 Link(destination: r.noteID.map { URL(string: "lazytodo://note/\($0.uuidString)")! } ?? pageDayURL(r.date)) {
                     Text(r.line).font(.system(size: 13))
@@ -233,11 +241,18 @@ struct WeekFocusView: View {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, it in
                         TodayRow(item: it, divider: i < shown.count - 1)
                     }
+                    // 草稿沒畫：放不下的件數，用小標同款 11pt 灰字，對齊標題
+                    if items.count > shown.count {
+                        Text("還有 \(items.count - shown.count) 件")
+                            .font(.system(size: 11)).foregroundStyle(WeekPalette.gray)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 28).padding(.bottom, 2)
+                    }
                 }
             }
             .padding(.top, 4)
             if !entry.reminders.isEmpty {
-                ReminderBlock(rows: entry.reminders).padding(.top, 8)
+                ReminderBlock(rows: entry.reminders, hidden: entry.hiddenReminders).padding(.top, 8)
             }
             HStack(spacing: 0) {
                 let days = Array(entry.strip.dropFirst())   // 明天起 6 天
