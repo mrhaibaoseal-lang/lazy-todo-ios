@@ -105,20 +105,21 @@ private let weekdayShort = ["日", "一", "二", "三", "四", "五", "六"]   /
 
 private func weekdayName(_ d: Date) -> String { weekdayShort[Calendar.current.component(.weekday, from: d) - 1] }
 
-// MARK: - 大型「週」（照 docs/design/widget-large-draft.png：頂列／今天要做／別忘了／一週，由上往下緊排，多的空間留在最下面）
+// MARK: - 「週」：大型＋iOS 27 直式特大（頂列／今天要做／別忘了／這週；特大下面再加月曆＋接下來）
 
-private extension Color {
+extension Color {
     init(hex: UInt32) {
         self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
 }
 
 /// 草稿的配色（固定深色，不跟系統）
-private enum WeekPalette {
+enum WeekPalette {
     static let bg = Color(hex: 0x1C1C1E)
     static let text = Color.white
     static let gray = Color(hex: 0x8E8E93)      // 小標、星期、人名
     static let rule = Color(hex: 0x2C2C2E)      // 分隔線
+    static let ruleXL = Color(hex: 0x3A3A3C)    // 特大的分隔線
     static let orange = Color(hex: 0xFF9F0A)    // 今天 N 件、別忘了、有期限的那天
     static let purple = Color(hex: 0xBF5AF2)    // 圈圈、一般件數
     static let red = Color(hex: 0xFF453A)       // 今天截止／時間
@@ -127,36 +128,55 @@ private enum WeekPalette {
     static let remindDim = Color(hex: 0xD1D1D6)
 }
 
+/// 「週」各尺寸的字級和間距：大型照 docs/design/widget-large-week-16plus.html，特大照 docs/design/widget-xl-draft.html
+struct WeekMetrics {
+    var date: CGFloat = 15, count: CGFloat = 13
+    var label: CGFloat = 11                 // 今天要做、這週、別忘了的小標
+    var labelGap: CGFloat = 10              // 頂列和「今天要做」之間
+    var listTop: CGFloat = 4                // 「今天要做」和第一行之間
+    var title: CGFloat = 16, tag: CGFloat = 11, due: CGFloat = 12
+    var rowPad: CGFloat = 7, rowMax: CGFloat = 44, ringGap: CGFloat = 8
+    var line: CGFloat = 13, remindPad: CGFloat = 8, remindTop: CGFloat = 8
+    var weekText: CGFloat = 13, weekPad: CGFloat = 5, weekMax: CGFloat = 36, weekTop: CGFloat = 10
+    var rule = WeekPalette.rule
+
+    static let large = WeekMetrics()
+    static let xl = WeekMetrics(date: 19, count: 15, label: 12, labelGap: 6, listTop: 2, title: 17, tag: 12, due: 13,
+                                rowPad: 6, rowMax: 46, ringGap: 10, line: 14, remindPad: 6, remindTop: 6,
+                                weekText: 14, weekPad: 6, weekMax: 40, weekTop: 8, rule: WeekPalette.ruleXL)
+}
+
 /// 今天要做的一行：紫色空心圈＋標題（＋灰色小字）＋右邊紅字「今天截止」或時間
 struct TodayRow: View {
     let item: DayAgenda.Item
     let divider: Bool
+    var m = WeekMetrics.large
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: m.ringGap) {
             lead
             Link(destination: pageDayURL(item.date)) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(item.title)
-                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(WeekPalette.text)
+                        .font(.system(size: m.title, weight: .semibold)).foregroundStyle(WeekPalette.text)
                         .lineLimit(1).layoutPriority(2)
                     if let s = item.subtitle, !s.isEmpty, item.kind != .deadline {
-                        Text(s).font(.system(size: 11)).foregroundStyle(WeekPalette.gray)
+                        Text(s).font(.system(size: m.tag)).foregroundStyle(WeekPalette.gray)
                             .lineLimit(1).layoutPriority(0)
                     }
                     Spacer(minLength: 6)
                     Text(DayAgenda.todayTag(item))
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(WeekPalette.red)
+                        .font(.system(size: m.due, weight: .semibold)).foregroundStyle(WeekPalette.red)
                         .lineLimit(1).fixedSize().layoutPriority(3)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.vertical, 7)
-        // 版面有多的高度時，行會按比例長高（最多 44），把小工具填滿而不是空在底部
-        .frame(maxHeight: 44)
+        .padding(.vertical, m.rowPad)
+        // 版面有多的高度時，行會按比例長高（有上限），把小工具填滿而不是空在底部
+        .frame(maxHeight: m.rowMax)
         .overlay(alignment: .bottom) {
-            if divider { Rectangle().fill(WeekPalette.rule).frame(height: 1) }
+            if divider { Rectangle().fill(m.rule).frame(height: 1) }
         }
     }
 
@@ -178,20 +198,21 @@ struct TodayRow: View {
 struct ReminderBlock: View {
     let rows: [DayAgenda.Reminder]
     let hidden: Int
+    var m = WeekMetrics.large
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("別忘了").font(.system(size: 11, weight: .bold)).foregroundStyle(WeekPalette.orange)
+                Text("別忘了").font(.system(size: m.label, weight: .bold)).foregroundStyle(WeekPalette.orange)
                 Spacer(minLength: 6)
-                // 草稿沒畫：超過 3 行的件數，11pt 淺灰
+                // 草稿沒畫：超過 3 行的件數，小標字級、淺灰
                 if hidden > 0 {
-                    Text("還有 \(hidden) 件").font(.system(size: 11)).foregroundStyle(WeekPalette.remindDim)
+                    Text("還有 \(hidden) 件").font(.system(size: m.label)).foregroundStyle(WeekPalette.remindDim)
                 }
             }
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
                 Link(destination: r.noteID.map { URL(string: "lazytodo://note/\($0.uuidString)")! } ?? pageDayURL(r.date)) {
-                    Text(r.line).font(.system(size: 13))
+                    Text(r.line).font(.system(size: m.line))
                         .foregroundStyle(i == 0 ? WeekPalette.text : WeekPalette.remindDim)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -199,96 +220,84 @@ struct ReminderBlock: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.vertical, m.remindPad)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(WeekPalette.remindBG, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
-struct WeekFocusView: View {
+/// 試哪些組合：今天清單（最多 5）優先，「這週」先被縮掉；只放整行，不裁半行。
+private struct WeekFit: Hashable { let cap: Int; let days: Int }
+
+private func weekFits(_ entry: PageEntry) -> [WeekFit] {
+    let maxCap = max(1, min(5, entry.open(entry.today).count))
+    return stride(from: maxCap, through: 1, by: -1).flatMap { c in
+        stride(from: 6, through: 0, by: -1).map { WeekFit(cap: c, days: $0) }
+    }
+}
+
+/// 這週：後天起連續 n 天（明天已在「別忘了」）
+private func weekDays(_ entry: PageEntry, _ n: Int) -> [Date] {
+    (0..<n).compactMap { Calendar.current.date(byAdding: .day, value: $0 + 2, to: entry.today) }
+}
+
+/// 「週」上半部：頂列／今天要做／別忘了／這週。大型、特大共用，只差字級間距。
+struct WeekTopSection: View {
     let entry: PageEntry
+    let cap: Int
+    let days: [Date]
+    var m = WeekMetrics.large
 
     var body: some View {
-        // 由大到小試，第一個放得下的就用：今天清單（最多 5）優先，「這週」先被縮掉，
-        // 所以先固定今天的件數、把這週從 6 天試到 0 天，再少放一件今天。只放整行，不會裁半行。
-        ViewThatFits(in: .vertical) {
-            ForEach(fits, id: \.self) { layout(cap: $0.cap, days: $0.days) }
-        }
-        .environment(\.colorScheme, .dark)
-    }
-
-    private struct Fit: Hashable { let cap: Int; let days: Int }
-
-    private var fits: [Fit] {
-        let maxCap = max(1, min(5, entry.open(entry.today).count))
-        return stride(from: maxCap, through: 1, by: -1).flatMap { c in
-            stride(from: 6, through: 0, by: -1).map { Fit(cap: c, days: $0) }
-        }
-    }
-
-    /// 這週：後天起連續 n 天（明天已在「別忘了」）
-    private func weekDays(_ n: Int) -> [Date] {
-        (0..<n).compactMap { Calendar.current.date(byAdding: .day, value: $0 + 2, to: entry.today) }
-    }
-
-    private func layout(cap: Int, days: Int) -> some View {
         let cal = Calendar.current
         let items = entry.open(entry.today)
         let shown = Array(items.prefix(cap))
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text("週\(weekdayName(entry.today)) \(cal.component(.month, from: entry.today))/\(cal.component(.day, from: entry.today))")
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(WeekPalette.text)
+                    .font(.system(size: m.date, weight: .semibold)).foregroundStyle(WeekPalette.text)
                 Spacer()
                 Text("今天 \(items.count) 件")
-                    .font(.system(size: 13)).foregroundStyle(WeekPalette.orange)
+                    .font(.system(size: m.count)).foregroundStyle(WeekPalette.orange)
             }
-            Text("今天要做").font(.system(size: 11)).tracking(0.5).foregroundStyle(WeekPalette.gray)
-                .padding(.top, 10)
+            Text("今天要做").font(.system(size: m.label)).tracking(0.5).foregroundStyle(WeekPalette.gray)
+                .padding(.top, m.labelGap)
             VStack(spacing: 0) {
                 if shown.isEmpty {
-                    Text("今天沒有要做的事").font(.system(size: 13)).foregroundStyle(WeekPalette.gray)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 7)
+                    Text("今天沒有要做的事").font(.system(size: m.line)).foregroundStyle(WeekPalette.gray)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, m.rowPad)
                 } else {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, it in
-                        TodayRow(item: it, divider: i < shown.count - 1)
+                        TodayRow(item: it, divider: i < shown.count - 1, m: m)
                     }
-                    // 草稿沒畫：放不下的件數，用小標同款 11pt 灰字，對齊標題
+                    // 草稿沒畫：放不下的件數，小標字級灰字，對齊標題
                     if items.count > shown.count {
                         Text("還有 \(items.count - shown.count) 件")
-                            .font(.system(size: 11)).foregroundStyle(WeekPalette.gray)
+                            .font(.system(size: m.label)).foregroundStyle(WeekPalette.gray)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.leading, 28).padding(.bottom, 2)
+                            .padding(.leading, 18 + m.ringGap).padding(.bottom, 2)
                     }
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, m.listTop)
             if !entry.reminders.isEmpty {
-                ReminderBlock(rows: entry.reminders, hidden: entry.hiddenReminders).padding(.top, 8)
+                ReminderBlock(rows: entry.reminders, hidden: entry.hiddenReminders, m: m).padding(.top, m.remindTop)
             }
-            if days > 0 { weekList(weekDays(days)) }
+            if !days.isEmpty { weekList }
         }
     }
 
-    /// 這週（照 docs/design/widget-large-week-list.png）：灰色小標，每天一行
-    /// 左邊固定寬「日 13」、6pt 色點、那天的事用「、」接成一行；沒事只寫灰色「–」。行間細線，最後一行沒有。
-    private func weekList(_ days: [Date]) -> some View {
+    /// 這週：灰色小標，每天一行：左邊固定寬「日 13」、6pt 色點、那天的事用「、」接成一行；沒事只寫灰色「–」。
+    private var weekList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("這週").font(.system(size: 11)).tracking(0.5).foregroundStyle(WeekPalette.gray)
-                .padding(.top, 10).padding(.bottom, 2)
+            Text("這週").font(.system(size: m.label)).tracking(0.5).foregroundStyle(WeekPalette.gray)
+                .padding(.top, m.weekTop).padding(.bottom, 2)
             ForEach(Array(days.enumerated()), id: \.element) { i, d in
-                weekRow(d).frame(maxHeight: 36).overlay(alignment: .bottom) {
-                    if i < days.count - 1 { Rectangle().fill(WeekPalette.rule).frame(height: 1) }
+                weekRow(d).frame(maxHeight: m.weekMax).overlay(alignment: .bottom) {
+                    if i < days.count - 1 { Rectangle().fill(m.rule).frame(height: 1) }
                 }
             }
         }
-    }
-
-    /// 那天的色點：有專案期限橘、有里程碑用專案色、其他紫
-    private func dotColor(_ open: [DayAgenda.Item]) -> Color {
-        if open.contains(where: { $0.kind == .deadline }) { return WeekPalette.orange }
-        if let m = open.first(where: { $0.kind == .milestone }), let key = m.colorKey { return DrawerColor.color(for: key) }
-        return WeekPalette.purple
     }
 
     private func weekRow(_ d: Date) -> some View {
@@ -302,17 +311,151 @@ struct WeekFocusView: View {
                 }
                 .frame(width: 44, alignment: .leading)
                 if open.isEmpty {
-                    Text("–").font(.system(size: 13)).foregroundStyle(WeekPalette.none)
+                    Text("–").font(.system(size: m.weekText)).foregroundStyle(WeekPalette.none)
                 } else {
-                    Circle().fill(dotColor(open)).frame(width: 6, height: 6)
+                    Circle().fill(dayColor(open)).frame(width: 6, height: 6)
                     Text(open.map(\.title).joined(separator: "、"))
-                        .font(.system(size: 13)).foregroundStyle(WeekPalette.text)
+                        .font(.system(size: m.weekText)).foregroundStyle(WeekPalette.text)
                         .lineLimit(1).truncationMode(.tail)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 5)
+            .padding(.vertical, m.weekPad)
         }
+    }
+}
+
+/// 那天的顏色：有專案期限橘、有里程碑用專案色、其他紫
+private func dayColor(_ open: [DayAgenda.Item]) -> Color {
+    if open.contains(where: { $0.kind == .deadline }) { return WeekPalette.orange }
+    if let m = open.first(where: { $0.kind == .milestone }), let key = m.colorKey { return DrawerColor.color(for: key) }
+    return WeekPalette.purple
+}
+
+/// 大型「週」（364×382 等）
+struct WeekFocusView: View {
+    let entry: PageEntry
+
+    var body: some View {
+        // 由大到小試，第一個放得下的就用；選定後多的高度由今天、這週的行按比例分掉
+        ViewThatFits(in: .vertical) {
+            ForEach(weekFits(entry), id: \.self) { f in
+                WeekTopSection(entry: entry, cap: f.cap, days: weekDays(entry, f.days))
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+/// iOS 27 直式特大（約 364×594）：上半＝大型內容（字級較大），細線，下半 170 高＝月曆＋接下來（從這週最後一天之後開始）
+struct WeekXLView: View {
+    let entry: PageEntry
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            ForEach(weekFits(entry), id: \.self) { f in
+                let days = weekDays(entry, f.days)
+                VStack(spacing: 0) {
+                    WeekTopSection(entry: entry, cap: f.cap, days: days, m: .xl)
+                        .padding(.top, 16).padding(.horizontal, 18).padding(.bottom, 6)
+                    Rectangle().fill(WeekPalette.ruleXL).frame(height: 1).padding(.horizontal, 18)
+                    XLBottom(entry: entry, after: days.last ?? Calendar.current.date(byAdding: .day, value: 1, to: entry.today) ?? entry.today)
+                        .frame(height: 170)
+                }
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+/// 特大下半：左月曆（週一開頭）、右「接下來」3 件
+struct XLBottom: View {
+    let entry: PageEntry
+    let after: Date
+
+    private var next: [DayAgenda.Item] {
+        let cal = Calendar.current
+        let from = cal.startOfDay(for: after)
+        return entry.byDay.keys.filter { $0 > from }.sorted()
+            .flatMap { k in entry.open(k) }
+            .prefix(3).map { $0 }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            grid.frame(width: 150)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("接下來").font(.system(size: 12)).foregroundStyle(WeekPalette.gray)
+                if next.isEmpty {
+                    Text("之後沒有排事情").font(.system(size: 14)).foregroundStyle(WeekPalette.gray)
+                }
+                ForEach(next) { it in
+                    Link(destination: pageDayURL(it.date)) {
+                        HStack(spacing: 8) {
+                            RoundedRectangle(cornerRadius: 1.5).fill(pageColor(it)).frame(width: 3)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(it.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(WeekPalette.text)
+                                    .lineLimit(1)
+                                Text(nextDate(it)).font(.system(size: 11)).foregroundStyle(WeekPalette.gray).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 14).padding(.horizontal, 18)
+    }
+
+    /// 「12/23 週三」，有時間的待辦加「 14:00」
+    private func nextDate(_ it: DayAgenda.Item) -> String {
+        let cal = Calendar.current
+        let base = "\(cal.component(.month, from: it.date))/\(cal.component(.day, from: it.date)) 週\(weekdayName(it.date))"
+        return it.kind == .todo && it.hasTime ? base + " " + DayAgenda.timeText(it.date) : base
+    }
+
+    private var grid: some View {
+        let cal = DayAgenda.calendar
+        let days = entry.monthDays
+        let rows = stride(from: 0, to: days.count, by: 7).map { Array(days[$0..<min($0 + 7, days.count)]) }
+        return VStack(spacing: 0) {
+            Text("\(cal.component(.month, from: entry.monthStart)) 月")
+                .font(.system(size: 13, weight: .bold)).foregroundStyle(WeekPalette.red)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 2)
+            HStack(spacing: 0) {
+                ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) {
+                    Text($0).font(.system(size: 9)).foregroundStyle(WeekPalette.gray).frame(maxWidth: .infinity)
+                }
+            }
+            ForEach(rows.indices, id: \.self) { r in
+                HStack(spacing: 0) {
+                    ForEach(rows[r], id: \.self) { cell($0) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func cell(_ d: Date) -> some View {
+        let cal = DayAgenda.calendar
+        let inMonth = cal.isDate(d, equalTo: entry.monthStart, toGranularity: .month)
+        let isToday = cal.isDate(d, inSameDayAs: entry.today)
+        let dots = inMonth ? Array(entry.open(d).prefix(2)) : []
+        let content = VStack(spacing: 0) {
+            Text(inMonth ? "\(cal.component(.day, from: d))" : "")
+                .font(.system(size: 10, weight: isToday ? .bold : .regular))
+                .foregroundStyle(isToday ? Color.black : (d < entry.today ? WeekPalette.gray : WeekPalette.text))
+                .frame(width: 16, height: 16)
+                .background(isToday ? Color.white : Color.clear, in: Circle())
+            HStack(spacing: 2) {
+                ForEach(dots) { Circle().fill(pageColor($0)).frame(width: 3, height: 3) }
+            }
+            .frame(height: 3)
+        }
+        .frame(maxWidth: .infinity, minHeight: 19, maxHeight: 19)
+        if inMonth { Link(destination: pageDayURL(d)) { content } } else { content }
     }
 }
 
@@ -415,7 +558,9 @@ struct PageWidgetView: View {
         Group {
             if entry.noAppGroup {
                 Text("讀不到 App 資料").font(.caption).foregroundStyle(.red)
-                    .padding(family == .systemLarge ? 16 : 0)
+                    .padding(isWeek ? 16 : 0)
+            } else if isXL {
+                WeekXLView(entry: entry)
             } else if family == .systemLarge {
                 // 邊距照草稿 docs/design/widget-large-week-16plus.html：上下 14、左右 16（小工具已關掉系統預設邊距）
                 WeekFocusView(entry: entry).padding(.vertical, 14).padding(.horizontal, 16)
@@ -425,9 +570,17 @@ struct PageWidgetView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .containerBackground(for: .widget) {
-            if family == .systemLarge { WeekPalette.bg } else { Color(uiColor: .systemBackground) }
+            if isWeek { WeekPalette.bg } else { Color(uiColor: .systemBackground) }
         }
     }
+
+    /// iOS 27 的直式特大
+    private var isXL: Bool {
+        if #available(iOSApplicationExtension 27.0, *) { return family == .systemExtraLargePortrait }
+        return false
+    }
+
+    private var isWeek: Bool { family == .systemLarge || isXL }
 }
 
 struct WeekFocusWidget: Widget {
@@ -436,7 +589,13 @@ struct WeekFocusWidget: Widget {
             .contentMarginsDisabled()
             .configurationDisplayName("週")
             .description("今天要做什麼、別忘了什麼、這週每天幾件；點圈圈直接完成。")
-            .supportedFamilies([.systemLarge])
+            .supportedFamilies(Self.families)
+    }
+
+    /// iOS 27 以上多一個直式特大（大型＋月曆整合）；舊版只有大型
+    static var families: [WidgetFamily] {
+        if #available(iOSApplicationExtension 27.0, *) { return [.systemLarge, .systemExtraLargePortrait] }
+        return [.systemLarge]
     }
 }
 
