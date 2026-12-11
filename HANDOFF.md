@@ -212,3 +212,11 @@
 - 深連結 `lazytodo://calendar/YYYY-MM-DD` → `AppRouter.calendarDay` → 行事曆跳到那天（清單模式會切回月）。
 - 舊的「今日待辦／最新筆記／快速輸入」保留。
 - 實機未驗證：小工具上打勾後 App 畫面是否立刻更新（跨程序的 SwiftData 快取）、大型在小螢幕 iPhone 是否擠。
+
+## AI 寫入後一鍵打開 App（2026-12-11，分支 claude/project-thread-tcn2dx）
+- 評估結論：iOS 不能讓 App 自己跳出來；自家 APNs 不可行（推播金鑰在 FlareStore 的開發者帳號，Feather 又改 Bundle ID）。Bark 推播評估過，使用者不想用 → 這次只做深連結，AI 回覆附連結讓使用者點。
+- `AppRouter.link(for:)`（`LazyTodo/Router.swift`）把 `lazytodo://` 解析成 `AppRouter.Link`；`RootView.handle` 照它導航。未知路由、格式錯誤（例如 note 的 id 不是 UUID）一律只開今日頁。
+- `lazytodo://inbox`：收掉 RootView／今日頁開著的 sheet → 今日頁 → 捲到最上面（`inboxTick`，`MuseConfirmCard`／`MuseRecentCard` 在那）→ `MuseSync.sync(force: true)`。同步正在跑時再點，做完會補拉一次（`rerunRequested`）。已套用的靠原本的 applied 紀錄防重複；連結不帶資料、不觸發確認或刪除。
+- `lazytodo://today` 只開今日頁。舊連結（quick／todos／calendar／class／note）行為不變。
+- 測試：`LazyTodoTests/DeepLinkTests.swift`。Worker 沒改；`muse-bridge/README.md` 加了「寫完後一鍵打開 App」，給 Muse／Claude 的自訂指示範例。
+- 沒做：Bark 推播、小工具「待確認 N 件」（等 PR #31 小工具改版合併後再說）。實機要驗證：App 被滑掉（冷啟動）和在背景（熱啟動）時點連結都停在確認卡；Muse／Claude 聊天裡的 `lazytodo://` 連結點不點得開。

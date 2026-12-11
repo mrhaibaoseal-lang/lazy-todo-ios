@@ -52,6 +52,7 @@ struct TodayView: View {
     }
 
     private static let clipKey = "lazytodo.lastClipCount"
+    private static let topID = "today.top"
 
     struct SplitCard: Identifiable {
         let id = UUID()
@@ -73,9 +74,11 @@ struct TodayView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { scroller in
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
+                        .id(Self.topID)
                     ClassActiveBanner { ClassRecorder.shared.open() }
                     if museHasPending { MuseConfirmCard() }
                     if museHasRecent { MuseRecentCard() }
@@ -104,6 +107,13 @@ struct TodayView: View {
                 .padding(.bottom, 32)
             }
             .scrollDismissesKeyboard(.interactively)
+            .onChange(of: router.inboxTick) { _, _ in
+                // lazytodo://inbox：收掉今日頁開著的畫面，捲回最上面（待確認／剛匯入卡在這）
+                detailNote = nil; detailTodo = nil; showSettings = false; showSearch = false
+                inputFocused = false
+                withAnimation { scroller.scrollTo(Self.topID, anchor: .top) }
+            }
+            }
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
         }

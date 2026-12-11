@@ -92,31 +92,31 @@ struct RootView: View {
             }
             return
         }
-        guard url.scheme == "lazytodo" else { return }
-        switch url.host {
-        case "quick":
+        switch AppRouter.link(for: url) {
+        case .home, .today:
+            router.tab = AppRouter.today
+        case .inbox:
+            // AI（Muse／Claude）寫入後給的連結：關掉蓋在上面的畫面、回今日頁最上面，
+            // 走跟手動打開一樣的同步（收件匣已處理過的不會重複套用；刪除等照舊要按確認）。
+            openedNote = nil; openedTodo = nil; openedProject = nil
+            router.tab = AppRouter.today
+            router.inboxTick += 1
+            Task { await MuseSync.shared.sync(context: context, force: true) }
+        case .quick:
             router.tab = AppRouter.today
             router.quickTick += 1
-        case "today":
-            router.tab = AppRouter.today
-        case "todos":
+        case .todos:
             router.tab = AppRouter.todos
-        case "calendar":
+        case .calendar(let day):
             // lazytodo://calendar/2026-12-15（小工具點日期）開到那天
             router.tab = AppRouter.calendar
-            if let day = AppRouter.parseDay(url.lastPathComponent) {
-                router.calendarDay = day
-            }
-        case "class":
+            if let day { router.calendarDay = day }
+        case .classroom(let camera):
             // lazytodo://class（控制中心、捷徑）、lazytodo://class/camera（動態島「拍簡報」）
-            rec.open(camera: url.lastPathComponent == "camera")
-        case "note":
-            if let id = UUID(uuidString: url.lastPathComponent) {
-                router.tab = AppRouter.notes
-                openedNote = (try? context.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.id == id })))?.first
-            }
-        default:
-            break
+            rec.open(camera: camera)
+        case .note(let id):
+            router.tab = AppRouter.notes
+            openedNote = (try? context.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.id == id })))?.first
         }
     }
 }
