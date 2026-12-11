@@ -7,6 +7,8 @@ final class AppRouter: ObservableObject {
 
     @Published var tab = AppRouter.today
     @Published var quickTick = 0
+    /// lazytodo://inbox：今日頁捲到最上面（AI 收件匣的待確認／剛匯入卡）
+    @Published var inboxTick = 0
     /// 小工具點日期：行事曆頁跳到這天（處理完設回 nil）
     @Published var calendarDay: Date?
 
@@ -15,5 +17,34 @@ final class AppRouter: ObservableObject {
         let p = s.split(separator: "-").compactMap { Int($0) }
         guard p.count == 3 else { return nil }
         return Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))
+    }
+
+    /// lazytodo:// 連結要去哪。只導航：不帶 token、不帶資料，也不會觸發確認或刪除。
+    enum Link: Equatable {
+        case home            // 未知或格式錯誤的連結：只開首頁
+        case today
+        case inbox           // AI 寫入後的「打開 App」連結
+        case quick
+        case todos
+        case calendar(Date?)
+        case classroom(camera: Bool)
+        case note(UUID)
+    }
+
+    static func link(for url: URL) -> Link {
+        guard url.scheme?.lowercased() == "lazytodo" else { return .home }
+        let last = url.pathComponents.filter { $0 != "/" }.last ?? ""
+        switch url.host?.lowercased() {
+        case "inbox": return .inbox
+        case "today": return .today
+        case "quick": return .quick
+        case "todos": return .todos
+        case "calendar": return .calendar(parseDay(last))
+        case "class": return .classroom(camera: last == "camera")
+        case "note":
+            guard let id = UUID(uuidString: last) else { return .home }
+            return .note(id)
+        default: return .home
+        }
     }
 }

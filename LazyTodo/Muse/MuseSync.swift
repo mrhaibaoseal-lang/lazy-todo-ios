@@ -63,6 +63,7 @@ final class MuseSync: ObservableObject {
 
     private let defaults = UserDefaults.standard
     @Published private(set) var syncing = false
+    private var rerunRequested = false
     @Published private(set) var lastSync: Date?
     @Published private(set) var lastError: String?
     @Published private(set) var lastImported: [String] = []
@@ -126,10 +127,21 @@ final class MuseSync: ObservableObject {
 
     /// 回前景時呼叫；30 秒內同步過就跳過（避免切 App 來回一直打）。
     func sync(context: ModelContext, force: Bool = false) async {
-        guard isConnected, !syncing else { return }
+        guard isConnected else { return }
+        if syncing {
+            // 正在同步時點了 lazytodo://inbox：這次做完再補拉一次，才收得到剛寫進來的
+            if force { rerunRequested = true }
+            return
+        }
         if !force, let last = lastSync, Date().timeIntervalSince(last) < 30 { return }
         syncing = true
-        defer { syncing = false }
+        defer {
+            syncing = false
+            if rerunRequested {
+                rerunRequested = false
+                Task { await sync(context: context, force: true) }
+            }
+        }
         do {
             let imported = try await pullInbox(context: context)
             try await uploadSnapshot(context: context)
