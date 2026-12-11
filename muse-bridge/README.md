@@ -12,16 +12,29 @@ Muse ──(MCP 自訂連接器)──▶ Worker /mcp ──▶ D1 收件匣
 - **快照（snapshot）**：App 每次打開都把目前的待辦、最近筆記、專案、本月花費、器材庫、清單／抽屜／範本名稱（都帶 id）上傳一份。Muse 讀快照找到 id，再用 `lazytodo_change` 排「修改動作」進收件匣；所有寫入都經過收件匣，App 打開時才套用。
 - **token**：在 `/setup` 頁產生兩組（App 用一組、Muse 用一組），**只顯示一次**，D1 只存雜湊。repo 裡沒有任何 token。
 - 用現有的 D1 `lazytodo`，資料表都以 `muse_` 開頭，Worker 第一次收到請求時自動建表，不用跑 migration。
+- **Claude 也能接**（1.1.0）：App 的設定頁可以另外產生一組 Claude 專用 token（`ltc_`），和 Muse 用同一個收件匣和快照，但可以單獨停用。
+
+## 安全規則（1.1.0）
+
+- **重送只收一次**：同樣內容 10 分鐘內（或還沒被 App 收走時）再送一次會被略過，工具會回「剛才已經送過」。
+- **改東西前要先讀快照**：`lazytodo_change` 的 id 一定要在快照裡，否則拒絕。Worker 把快照裡看到的值（待辦標題／日期、筆記更新時間、專案名稱／日期、里程碑標題／日期）記成 `expect` 一起送給 App。
+- **你改過的不直接套用**：App 套用前比對 `expect`，不一樣＝你在手機上改過 → 放到今日頁「要你確認」卡片。
+- **要你按確認才做**：刪除（待辦、筆記、里程碑）、一次超過 3 個動作、整篇換掉筆記內容。App 舊版收到也一樣，刪除一律先問。
+- **筆記整篇換內容的限制**：快照裡 `truncated: true`（全文比 1000 字長）或 `rich: true`（有圖片、分鏡、錄音、引用、格式等）的筆記，Worker 直接拒絕，只能用 `note_append`；App 端也會再檢查一次。
+- 快照多了 `awaitingConfirm`：還在等你按的修改，AI 看得到就不會重送。
 
 ## Muse 能用的工具（MCP）
 
 | 工具 | 做什麼 |
 |---|---|
 | `lazytodo_add` | 新增 1–50 筆。`kind`：`todo` 待辦、`note` 筆記（body 可用簡單 Markdown）、`checklist` 清單、`project` 專案＋日期表、`expense` 花費、`template` 範本、`gear` 器材、`todolist` 待辦清單、`drawer` 抽屜 |
-| `lazytodo_change` | 改已有的東西 1–50 個動作：待辦完成／取消完成／修改／刪除、筆記加內容／修改／搬移／置頂／收起／刪除（進最近刪除）、專案修改／加日期、里程碑打勾／修改／刪除 |
+| `lazytodo_change` | 改已有的東西 1–50 個動作：待辦完成／取消完成／修改／刪除、筆記加內容／修改／搬移／置頂／收起／刪除（進最近刪除）、專案修改（含課程的上課時段、Gemini 筆記本、第 1 週）／加日期、里程碑打勾／修改／刪除、花費修改／刪除、器材修改。快照裡沒有的 id 送出時就拒絕 |
 | `lazytodo_read_snapshot` | 讀快照（可只看 todos／notes／projects／expenses／gear／names，可搜尋） |
 | `lazytodo_summary` | 週／月摘要：完成幾件、快到期、逾期、花費 vs 預算（總額、分類、專案）、放太久的草稿 |
-| `lazytodo_inbox_status` | 看還有哪些沒被 App 收走 |
+| `lazytodo_inbox_status` | 看還有哪些沒被 App 收走（pending），以及最近 24 小時 App 怎麼處理每一筆（recent：ok／notFound／duplicate…＋放到哪個清單／抽屜／專案） |
+| `lazytodo_cancel` | 取消還沒被 App 收走的（用回覆裡的收件匣 id） |
+
+同樣內容 10 分鐘內重送會被忽略（Muse 重試不會重複建立）。名稱（清單／抽屜／專案）要完整：有好幾個相近的就不猜，結果會寫在 inbox_status。
 
 ## 在 Muse 裡可以這樣說
 
@@ -59,6 +72,12 @@ Muse → 設定 → **Connectors（連接器）** → **Add custom connector**�
 
 也可以直接在 Muse 聊天說：「幫我加一個自訂連接器，名稱 LazyTodo，網址 …/mcp，用 Bearer token 驗證」，它會跳出安全的輸入框讓你貼 token。
 
+## 接到 Claude
+
+1. LazyTodo → 設定 → **Muse 連接** → 「Claude」區段 → **產生 Claude 連接網址** → 複製（只顯示這一次）。
+2. Claude（網頁或 App）→ 設定 → **連接器** → **新增自訂連接器** → 名稱 `LazyTodo`，網址貼剛剛那個，驗證不用填（token 已經在網址裡）。
+3. 不想讓 Claude 用了：同一個地方按「停用 Claude」，網址立刻失效，Muse 不受影響。按「換一組新的」舊網址也會失效。
+
 ## 忘了 token / 想換 token
 
 Cloudflare → **Storage & Databases → D1 → lazytodo → Console**，執行：
@@ -67,7 +86,7 @@ Cloudflare → **Storage & Databases → D1 → lazytodo → Console**，執行�
 DELETE FROM muse_config;
 ```
 
-再打開 `網址/setup` 重新產生；App 和 Muse 都要貼新的。
+再打開 `網址/setup` 重新產生；App 和 Muse 都要貼新的，Claude 也要在 App 裡重新產生。
 
 ## 起床 App 解鎖訊號（給 Muse 推今日摘要）
 
@@ -179,11 +198,13 @@ npx wrangler dev             # 本機跑（會用本機 D1）
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| GET | `/api/status` | 連線檢查：`{ ok, version, pending, snapshotUpdatedAt }` |
+| GET | `/api/status` | 連線檢查：`{ ok, version, pending, snapshotUpdatedAt, claudeConnected }` |
+| POST | `/api/claude-token` | 產生（換新）Claude token，回 `{ token, mcpUrl }`，舊的失效 |
+| DELETE | `/api/claude-token` | 停用 Claude |
 | GET | `/api/inbox` | 還沒 ack 的項目（最舊的在前，最多 500） |
 | POST | `/api/ack` | `{ "ids": [...] }`，順便清掉 30 天前已 ack 的 |
 | PUT | `/api/snapshot` | 上傳快照 JSON（最大 1.5 MB） |
 
 收件匣項目：`{ id, kind, title, source, createdAt, ...欄位 }`，欄位見 `src/core.js` 的 `validateInboxItem`。
-修改動作：`kind: "action"`，`{ id, action, targetId, title(新標題或空字串), label, ...欄位 }`，欄位見 `validateAction`；欄位是空字串＝清掉。
+修改動作：`kind: "action"`，`{ id, action, targetId, title(新標題或空字串), label, expect, confirm?, basedOn, ...欄位 }`，欄位見 `validateAction`；欄位是空字串＝清掉。`source` 是 `muse` 或 `claude`；`confirm` 是 `delete`／`batch`／`rewrite`。
 日期一律 `YYYY-MM-DD` 或 `YYYY-MM-DDTHH:mm`（台灣時間的牆上時間，不帶時區）。

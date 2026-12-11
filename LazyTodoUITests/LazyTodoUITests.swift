@@ -133,8 +133,9 @@ final class LazyTodoUITests: XCTestCase {
         XCTAssertTrue(card.waitForHittable(timeout: 10), "筆記卡點不到")
         let menuDelete = app.buttons["刪除"].firstMatch
         card.press(forDuration: 1.5)
-        if !menuDelete.waitForExistence(timeout: 5) { card.press(forDuration: 1.5) }
-        XCTAssertTrue(menuDelete.waitForExistence(timeout: 5), "長按沒有出現選單")
+        // 選單還在跳出來的動畫時卡片會被預覽蓋住（點不到）：那時不要再按，多等一下就好
+        if !menuDelete.waitForExistence(timeout: 5), card.isHittable { card.press(forDuration: 1.5) }
+        XCTAssertTrue(menuDelete.waitForExistence(timeout: 8), "長按沒有出現選單")
         XCTAssertTrue(app.buttons["置頂"].exists, "長按選單少了「置頂」")
         menuDelete.tap()
         let gone = NSPredicate(format: "exists == false")

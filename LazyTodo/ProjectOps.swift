@@ -13,7 +13,7 @@ enum ProjectOps {
         note.isScript = template.isScript
         note.project = project
         // 拍片專案裡的筆記一律放「拍片」抽屜（之前「器材」用清單範本，會被猜成「想去想吃」）
-        if project?.kind == .film, let film = drawers.first(where: { $0.name == "拍片" }) {
+        if project?.kind == .film, let film = drawers.with(.film) {
             note.drawer = film
         } else {
             note.drawer = drawers.first { template.drawerNames.contains($0.name) }

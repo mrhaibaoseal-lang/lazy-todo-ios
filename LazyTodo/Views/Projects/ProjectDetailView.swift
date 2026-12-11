@@ -494,7 +494,7 @@ struct ProjectDetailView: View {
 
     /// 修正舊資料：拍片專案裡被誤分到「想去想吃」的筆記（例如器材單）搬回「拍片」。
     private func fixMisfiledNotes() {
-        guard project.kind == .film, let film = drawers.first(where: { $0.name == "拍片" }) else { return }
+        guard project.kind == .film, let film = drawers.with(.film) else { return }
         var changed = false
         for n in project.notes where n.drawer?.name == "想去想吃" {
             n.drawer = film

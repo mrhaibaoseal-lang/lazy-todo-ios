@@ -318,4 +318,213 @@ final class MuseBridgeTests: XCTestCase {
         XCTAssertEqual(s.projects.first?.spent, 500)
         XCTAssertFalse(s.today.isEmpty)
     }
+
+    // MARK: 1.1.0 安全：待確認、衝突、筆記保護
+
+    func testDecodeSafetyFields() throws {
+        let i = try item(#"{"id":"a","kind":"action","action":"todo_edit","targetId":"x","title":"","confirm":"batch","expect":{"title":"交報告","due":""},"source":"claude"}"#)
+        XCTAssertEqual(i.confirm, "batch")
+        XCTAssertEqual(i.expect?["title"], "交報告")
+        XCTAssertEqual(i.source, "claude")
+    }
+
+    func testDeletesAlwaysNeedConfirmEvenFromOldWorker() throws {
+        let t = TodoItem(title: "交報告")
+        context.insert(t)
+        try context.save()
+        let del = try item(#"{"id":"a","kind":"action","action":"todo_delete","targetId":"\#(t.id.uuidString)","title":""}"#)
+        XCTAssertEqual(MuseConfirm.reason(for: del, in: context), "delete")
+        let done = try item(#"{"id":"b","kind":"action","action":"todo_complete","targetId":"\#(t.id.uuidString)","title":""}"#)
+        XCTAssertNil(MuseConfirm.reason(for: done, in: context))
+        let batch = try item(#"{"id":"c","kind":"action","action":"todo_complete","targetId":"\#(t.id.uuidString)","title":"","confirm":"batch"}"#)
+        XCTAssertEqual(MuseConfirm.reason(for: batch, in: context), "batch")
+        XCTAssertNil(MuseConfirm.reason(for: try item(#"{"id":"d","kind":"todo","title":"新的"}"#), in: context))
+    }
+
+    func testConflictWhenChangedOnPhoneAfterSnapshot() throws {
+        let t = TodoItem(title: "交報告")
+        context.insert(t)
+        try context.save()
+        let edit = try item(#"{"id":"a","kind":"action","action":"todo_complete","targetId":"\#(t.id.uuidString)","title":"","expect":{"title":"交報告","due":""}}"#)
+        XCTAssertNil(MuseConfirm.reason(for: edit, in: context))
+        t.title = "交期末報告"   // 使用者在手機上改了
+        XCTAssertEqual(MuseConfirm.reason(for: edit, in: context), "conflict")
+        XCTAssertNil(MuseConfirm.reason(for: edit, in: context, touched: [t.id]), "同一批前面改過的不算衝突")
+    }
+
+    func testPendingQueueAddRemoveAndApprove() async throws {
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: MuseConfirm.key)
+        defer { defaults.removeObject(forKey: MuseConfirm.key) }
+        let t = TodoItem(title: "買電池")
+        context.insert(t)
+        try context.save()
+        let del = try item(#"{"id":"q1","kind":"action","action":"todo_delete","targetId":"\#(t.id.uuidString)","title":"","label":"刪除待辦","source":"claude"}"#)
+        let p = MuseConfirm.pending(del, reason: "delete", in: context)
+        XCTAssertEqual(p.name, "買電池")
+        XCTAssertEqual(p.sourceName, "Claude")
+        MuseConfirm.add([p, p])
+        XCTAssertEqual(MuseConfirm.load().count, 1)
+        XCTAssertFalse(t.isDone)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<TodoItem>()), 1, "還沒按之前不會刪")
+        let ok = await MuseConfirm.approve(p, in: context)
+        XCTAssertTrue(ok)
+        XCTAssertTrue(MuseConfirm.load().isEmpty)
+        MuseConfirm.add([p])
+        MuseConfirm.reject(p)
+        XCTAssertTrue(MuseConfirm.load().isEmpty)
+    }
+
+    func testNoteEditDoesNotReplaceLongOrRichBody() throws {
+        let long = Note(text: "長筆記\n" + String(repeating: "字", count: MuseSnapshot.excerptLength + 50))
+        context.insert(long)
+        var img = Block(.image)
+        img.photo = "a.jpg"
+        let rich = Note(text: "")
+        rich.blocks = [Block(.text, text: "有圖"), img]
+        rich.text = "有圖筆記\n有圖"
+        context.insert(rich)
+        let short = Note(text: "短筆記\n一行")
+        context.insert(short)
+        try context.save()
+        XCTAssertTrue(long.museTruncated)
+        XCTAssertTrue(rich.museRich)
+        XCTAssertFalse(short.museRich || short.museTruncated)
+
+        for n in [long, rich] {
+            let before = n.blocksOrLegacy.count
+            MuseApply.apply(try item(#"{"id":"e","kind":"action","action":"note_edit","targetId":"\#(n.id.uuidString)","title":"","body":"全部換掉"}"#), in: context)
+            XCTAssertEqual(n.blocksOrLegacy.count, before, "內容沒被換掉")
+            XCTAssertFalse(n.bodyText.contains("全部換掉"))
+        }
+        MuseApply.apply(try item(#"{"id":"f","kind":"action","action":"note_edit","targetId":"\#(short.id.uuidString)","title":"","body":"新內容"}"#), in: context)
+        XCTAssertEqual(short.blocks.map(\.text), ["新內容"])
+
+        let snap = MuseSnapshot.build(context)
+        XCTAssertEqual(snap.notes.first { $0.id == long.id.uuidString }?.truncated, true)
+        XCTAssertEqual(snap.notes.first { $0.id == rich.id.uuidString }?.rich, true)
+    }
+
+    // MARK: 1.1：名稱比對嚴格化、回報結果、makeTodo、花費／器材／課程修改
+
+    private struct Named { var name: String }
+
+    func testMatchPrefersExactAndRefusesAmbiguous() {
+        let all = [Named(name: "畢製"), Named(name: "畢製前導片"), Named(name: "畢製正片"), Named(name: "Vlog")]
+        XCTAssertEqual(MuseApply.match("畢製", in: all, name: { $0.name })?.name, "畢製", "完全相同優先")
+        XCTAssertEqual(MuseApply.match("vlog", in: all, name: { $0.name })?.name, "Vlog", "不分大小寫")
+        XCTAssertEqual(MuseApply.match("前導", in: all, name: { $0.name })?.name, "畢製前導片", "只有一個包含的候選")
+        XCTAssertNil(MuseApply.match("製", in: all.filter { $0.name != "畢製" }, name: { $0.name }), "好幾個相近的就不猜")
+        XCTAssertNil(MuseApply.match("期末", in: all, name: { $0.name }))
+    }
+
+    func testAmbiguousProjectIsNotAttachedAndReported() throws {
+        context.insert(Project(name: "畢製前導片"))
+        context.insert(Project(name: "畢製正片"))
+        try context.save()
+        let (o, r) = MuseApply.applyReporting(try item(#"{"id":"1","kind":"todo","title":"寫分鏡","project":"畢製"}"#), in: context)
+        XCTAssertNotNil(o)
+        XCTAssertEqual(r.status, "ok")
+        XCTAssertTrue(r.detail?.contains("找不到專案「畢製」") ?? false, r.detail ?? "")
+        let t = try XCTUnwrap(try context.fetch(FetchDescriptor<TodoItem>()).first)
+        XCTAssertNil(t.projectID)
+    }
+
+    func testReportSaysWhereItWent() throws {
+        context.insert(Drawer(name: "拍片"))
+        context.insert(Project(name: "畢製"))
+        try context.save()
+        let (_, r) = MuseApply.applyReporting(try item(#"{"id":"1","kind":"note","title":"分鏡想法","drawer":"拍片","project":"畢製","due":"2026-12-24"}"#), in: context)
+        XCTAssertEqual(r.status, "ok")
+        XCTAssertEqual(r.detail, "放在抽屜「拍片」、專案《畢製》、另外建了待辦")
+    }
+
+    func testReportStatusesForFailures() throws {
+        let missing = UUID().uuidString
+        XCTAssertEqual(MuseApply.applyReporting(try item(#"{"id":"1","kind":"action","action":"todo_complete","targetId":"\#(missing)","title":""}"#), in: context).1.status, "notFound")
+        XCTAssertEqual(MuseApply.applyReporting(try item(#"{"id":"2","kind":"action","action":"rocket_launch","targetId":"\#(missing)","title":""}"#), in: context).1.status, "unsupported")
+        XCTAssertEqual(MuseApply.applyReporting(try item(#"{"id":"3","kind":"whiteboard","title":"x"}"#), in: context).1.status, "unsupported")
+        XCTAssertEqual(MuseApply.applyReporting(try item(#"{"id":"4","kind":"expense","title":"沒金額"}"#), in: context).1.status, "invalid")
+        MuseApply.apply(try item(#"{"id":"5","kind":"drawer","title":"旅行"}"#), in: context)
+        XCTAssertEqual(MuseApply.applyReporting(try item(#"{"id":"6","kind":"drawer","title":"旅行"}"#), in: context).1.status, "duplicate")
+    }
+
+    func testNoteWithDueCanSkipTodo() throws {
+        MuseApply.apply(try item(#"{"id":"1","kind":"note","title":"期中報告","due":"2026-12-24","makeTodo":false}"#), in: context)
+        try context.save()
+        XCTAssertNotNil(try context.fetch(FetchDescriptor<Note>()).first?.dueDate)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<TodoItem>()).count, 0)
+        MuseApply.apply(try item(#"{"id":"2","kind":"note","title":"期末報告","due":"2026-12-31"}"#), in: context)
+        try context.save()
+        XCTAssertEqual(try context.fetch(FetchDescriptor<TodoItem>()).count, 1, "預設照舊多建一件待辦")
+    }
+
+    func testExpenseEditDeleteAndUndo() throws {
+        let e = Expense(amount: 120, title: "午餐", categoryKey: "food")
+        context.insert(e)
+        try context.save()
+        let eid = e.id
+        let id = eid.uuidString
+        let edit = try XCTUnwrap(MuseApply.apply(try item(#"{"id":"a","kind":"action","action":"expense_edit","targetId":"\#(id)","title":"晚餐","amount":180}"#), in: context))
+        XCTAssertEqual(e.amount, 180)
+        XCTAssertEqual(e.title, "晚餐")
+        XCTAssertTrue(MuseActivity.perform(edit.undo, targetID: edit.targetID, in: context))
+        XCTAssertEqual(e.amount, 120)
+        XCTAssertEqual(e.title, "午餐")
+
+        let del = try XCTUnwrap(MuseApply.apply(try item(#"{"id":"b","kind":"action","action":"expense_delete","targetId":"\#(id)","title":""}"#), in: context))
+        try context.save()
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Expense>()).count, 0)
+        XCTAssertTrue(MuseActivity.perform(del.undo, targetID: del.targetID, in: context))
+        try context.save()
+        let back = try XCTUnwrap(try context.fetch(FetchDescriptor<Expense>()).first)
+        XCTAssertEqual(back.id, eid)
+        XCTAssertEqual(back.amount, 120)
+    }
+
+    func testGearEditAndUndo() throws {
+        let g = GearItem(name: "A7IV")
+        context.insert(g)
+        try context.save()
+        let o = try XCTUnwrap(MuseApply.apply(try item(#"{"id":"a","kind":"action","action":"gear_edit","targetId":"\#(g.id.uuidString)","title":"","ownership":"rent","rentPerDay":800}"#), in: context))
+        XCTAssertEqual(g.defaultOwnership, "rent")
+        XCTAssertFalse(g.owned)
+        XCTAssertEqual(g.rentPerDay, 800)
+        XCTAssertTrue(MuseActivity.perform(o.undo, targetID: o.targetID, in: context))
+        XCTAssertEqual(g.defaultOwnership, "own")
+        XCTAssertEqual(g.rentPerDay, 0)
+    }
+
+    func testProjectEditCourseSettings() throws {
+        let p = Project(name: "導演分析課", kind: ProjectKind.course.rawValue)
+        context.insert(p)
+        try context.save()
+        let o = try XCTUnwrap(MuseApply.apply(try item(#"{"id":"a","kind":"action","action":"project_edit","targetId":"\#(p.id.uuidString)","title":"","classSlots":"1 09:10-12:00;3 13:10-15:00","geminiURL":"https://gemini.google.com/notebook/x","termStart":"2027-02-17"}"#), in: context))
+        XCTAssertEqual(p.classSlots, "1 09:10-12:00;3 13:10-15:00")
+        XCTAssertEqual(p.geminiURL, "https://gemini.google.com/notebook/x")
+        XCTAssertNotNil(p.termStart)
+        let s = MuseSnapshot.build(context)
+        let row = try XCTUnwrap(s.projects.first { $0.id == p.id.uuidString })
+        XCTAssertEqual(row.classSlots, "1 09:10-12:00;3 13:10-15:00")
+        XCTAssertEqual(row.termStart, "2027-02-17")
+        XCTAssertTrue(MuseActivity.perform(o.undo, targetID: o.targetID, in: context))
+        XCTAssertEqual(p.classSlots, "")
+        XCTAssertNil(p.geminiURL)
+    }
+
+    func testSnapshotHasArchivedNotesAndIds() throws {
+        let n = Note(text: "舊靈感")
+        n.archived = true
+        context.insert(n)
+        let e = Expense(amount: 90, title: "咖啡")
+        context.insert(e)
+        let g = GearItem(name: "Rode")
+        context.insert(g)
+        try context.save()
+        let s = MuseSnapshot.build(context)
+        XCTAssertEqual(s.archivedNotes.map(\.id), [n.id.uuidString])
+        XCTAssertFalse(s.notes.contains { $0.id == n.id.uuidString })
+        XCTAssertEqual(s.expenses.first?.id, e.id.uuidString)
+        XCTAssertEqual(s.gear.first?.id, g.id.uuidString)
+    }
 }

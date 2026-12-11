@@ -3,7 +3,8 @@ import SwiftData
 
 /// 把 Muse 收件匣的一筆變成 App 裡真的東西，或修改已有的東西。
 /// 每一筆都回傳「怎麼復原」（今日頁「Muse 剛幫你加了」卡片的復原鈕用）。
-/// 名稱（清單、抽屜、專案、範本、套組）用「完全相同 → 互相包含」找；待辦清單找不到就新建，其他找不到就不放。
+/// 名稱（清單、抽屜、專案、範本、套組）用「完全相同 → 不分大小寫相同 → 互相包含且只有一個候選」找，
+/// 有好幾個相近的就不猜；待辦清單找不到就新建，其他找不到就不放。每筆的結果（掛到哪裡、找不到什麼）會回報給 Worker。
 @MainActor
 enum MuseApply {
     struct Outcome {
@@ -11,6 +12,76 @@ enum MuseApply {
         var title: String
         var undo: MuseUndo
         var targetID: UUID? = nil
+    }
+
+    /// 回報給 Worker 的一筆結果。status：ok／notFound／duplicate／invalid／unsupported
+    struct Report: Codable, Equatable {
+        var status: String
+        var detail: String?
+    }
+
+    static let knownKinds: Set<String> = ["todo", "note", "checklist", "project", "expense", "template", "gear", "todolist", "drawer", "action"]
+    static let knownActions: Set<String> = [
+        "todo_complete", "todo_reopen", "todo_edit", "todo_delete", "note_append", "note_edit", "note_delete",
+        "project_edit", "project_add_milestones", "milestone_done", "milestone_edit", "milestone_delete",
+        "expense_edit", "expense_delete", "gear_edit",
+    ]
+
+    /// 套用一筆，並說明結果（成功時寫實際掛到哪個清單／抽屜／專案；失敗時寫原因）。
+    static func applyReporting(_ item: MuseInboxItem, in context: ModelContext) -> (Outcome?, Report) {
+        let o = apply(item, in: context)
+        guard let o else {
+            if !knownKinds.contains(item.kind) {
+                return (nil, Report(status: "unsupported", detail: "這版 App 還不認得「\(item.kind)」，請使用者更新 App"))
+            }
+            if item.kind == "action" {
+                if !knownActions.contains(item.action ?? "") {
+                    return (nil, Report(status: "unsupported", detail: "這版 App 還不支援這個動作，請使用者更新 App"))
+                }
+                return (nil, Report(status: "notFound", detail: "找不到要改的對象（可能已經刪掉，或 id 不對）"))
+            }
+            switch item.kind {
+            case "expense": return (nil, Report(status: "invalid", detail: "金額不對，沒有記"))
+            case "gear", "todolist", "drawer":
+                return (nil, Report(status: "duplicate", detail: "已經有同名的「\(item.title)」，沒有重複建立"))
+            default: return (nil, Report(status: "invalid", detail: "標題是空的，沒有建立"))
+            }
+        }
+        if ["gear", "todolist", "drawer"].contains(item.kind), !o.undo.canUndo {
+            return (o, Report(status: "duplicate", detail: "已經有同名的「\(item.title)」，沒有重複建立"))
+        }
+        return (o, Report(status: "ok", detail: describe(item, o, in: context)))
+    }
+
+    /// 成功時的說明：實際放到哪個清單／抽屜／專案；有指定專案卻沒對上也寫出來。
+    static func describe(_ item: MuseInboxItem, _ o: Outcome, in context: ModelContext) -> String? {
+        var parts: [String] = []
+        if case .deleteCreated(let refs) = o.undo, let first = refs.first {
+            switch first.type {
+            case .todo:
+                if let t = MuseStore.todo(first.id, context) {
+                    if let l = t.list?.name { parts.append("清單「\(l)」") }
+                    if let pid = t.projectID, let p = MuseStore.project(pid, context) { parts.append("專案《\(p.name)》") }
+                }
+            case .note:
+                if let n = MuseStore.note(first.id, context) {
+                    if let d = n.drawer?.name { parts.append("抽屜「\(d)」") }
+                    if let p = n.project?.name { parts.append("專案《\(p)》") }
+                    if refs.contains(where: { $0.type == .todo }) { parts.append("另外建了待辦") }
+                }
+            case .expense:
+                if let e = MuseStore.expense(first.id, context), let pid = e.projectID, let p = MuseStore.project(pid, context) {
+                    parts.append("專案《\(p.name)》")
+                }
+            default: break
+            }
+        }
+        var text = parts.isEmpty ? "" : "放在" + parts.joined(separator: "、")
+        if let want = item.project?.trimmingCharacters(in: .whitespaces), !want.isEmpty,
+           !parts.contains(where: { $0.hasPrefix("專案") }), item.kind != "action", item.kind != "project" {
+            text += (text.isEmpty ? "" : "；") + "找不到專案「\(want)」（或有好幾個相近的），沒有掛上"
+        }
+        return text.isEmpty ? nil : text
     }
 
     @discardableResult
@@ -36,11 +107,17 @@ enum MuseApply {
 
     // MARK: - 名稱比對
 
+    /// 完全相同 → 不分大小寫、前後空白相同 → 名稱互相包含但「只有一個」候選。好幾個相近的就不猜（回 nil），避免掛錯地方。
     static func match<T>(_ name: String?, in all: [T], name key: (T) -> String) -> T? {
         guard let n = name?.trimmingCharacters(in: .whitespaces), !n.isEmpty else { return nil }
         if let exact = all.first(where: { key($0) == n }) { return exact }
         let lower = n.lowercased()
-        return all.first { key($0).lowercased().contains(lower) || (!key($0).isEmpty && lower.contains(key($0).lowercased())) }
+        if let same = all.first(where: { key($0).trimmingCharacters(in: .whitespaces).lowercased() == lower }) { return same }
+        let partial = all.filter {
+            let k = key($0).trimmingCharacters(in: .whitespaces).lowercased()
+            return !k.isEmpty && (k.contains(lower) || lower.contains(k))
+        }
+        return partial.count == 1 ? partial[0] : nil
     }
 
     static func project(named name: String?, in context: ModelContext) -> Project? {
@@ -105,14 +182,16 @@ enum MuseApply {
 
         let drawers = (try? context.fetch(FetchDescriptor<Drawer>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
         note.drawer = match(item.drawer, in: drawers, name: { $0.name })
-            ?? (item.kind == "checklist" && looksLikeShopping(blocks) ? drawers.first { $0.name == "要買" } : nil)
+            ?? (item.kind == "checklist" && looksLikeShopping(blocks) ? drawers.with(.shopping) : nil)
             ?? DrawerGuesser.guess(text: note.text, url: nil, drawers: drawers)
         note.project = project(named: item.project, in: context)
 
-        // 有日期：和「收進來」一樣，多建一件待辦連回這則筆記
+        // 有日期：和「收進來」一樣，多建一件待辦連回這則筆記（makeTodo: false 就只記日期、不建待辦）
         if let due = MuseDate.parse(item.due) {
             note.dueDate = due.date
             note.convertedToTodo = true
+        }
+        if let due = MuseDate.parse(item.due), item.makeTodo != false {
             let todo = TodoItem(title: String(title.prefix(40)), dueDate: due.date, hasTime: due.hasTime)
             todo.sourceNoteID = note.id
             todo.projectID = note.project?.id
@@ -176,7 +255,7 @@ enum MuseApply {
                 n.text = ["器材單（\(kit.name)）", blocks.plainText].filter { !$0.isEmpty }.joined(separator: "\n")
                 context.insert(n)
                 n.project = p
-                n.drawer = drawers.first { $0.name == "拍片" }
+                n.drawer = drawers.with(.film)
                 refs.append(MuseRef(.note, n.id))
             }
         }
@@ -312,7 +391,8 @@ enum MuseApply {
                 blocks += (item.items ?? []).map { MarkdownBlocks.checklistLine($0) }
             } else {
                 if !newTitle.isEmpty { title = newTitle }
-                if let b = item.body { blocks = MarkdownBlocks.parse(b) }
+                // 整篇換內容：AI 沒看到全文、或有圖片／分鏡等 Markdown 表達不出來的東西時不換（避免吃掉內容）
+                if let b = item.body, !n.museRich, !n.museTruncated { blocks = MarkdownBlocks.parse(b) }
                 if let d = clearable(item.drawer) {
                     let drawers = (try? context.fetch(FetchDescriptor<Drawer>())) ?? []
                     n.drawer = match(d, in: drawers, name: { $0.name })
@@ -343,6 +423,10 @@ enum MuseApply {
             if let s = clearable(item.start) { p.startDate = MuseDate.parse(s)?.date }
             if let d = clearable(item.deadline) { p.deadline = MuseDate.parse(d)?.date }
             if let f = item.finished { p.finished = f }
+            // 課程設定：上課時段「1 09:10-12:00;3 13:10-15:00」、Gemini 筆記本網址、第 1 週
+            if let slots = clearable(item.classSlots) { p.classSlots = ClassSchedule.encode(ClassSchedule.decode(slots ?? "")) }
+            if let g = clearable(item.geminiURL) { p.geminiURL = g }
+            if let t = clearable(item.termStart) { p.termStart = MuseDate.parse(t)?.date }
             return done(p.name, .restoreProject(before))
 
         case "project_add_milestones":
@@ -366,6 +450,34 @@ enum MuseApply {
                 context.delete(m)
                 return done(before.title, .recreateMilestone(before))
             }
+
+        case "expense_edit":
+            guard let e = MuseStore.expense(tid, context), !e.isGone else { return nil }
+            let before = ExpenseState(e)
+            if !newTitle.isEmpty { e.title = String(newTitle.prefix(60)) }
+            if let a = item.amount, a > 0 { e.amount = Int(a.rounded()) }
+            if let c = item.category, let cat = ExpenseCategory(rawValue: c) { e.categoryKey = cat.rawValue }
+            if let d = MuseDate.parse(item.date) { e.date = d.date }
+            if let p = clearable(item.project) { e.projectID = project(named: p, in: context)?.id }
+            if let m = clearable(item.body) { e.memo = m ?? "" }
+            return done(e.title, .restoreExpense(before))
+
+        case "expense_delete":
+            guard let e = MuseStore.expense(tid, context), !e.isGone else { return nil }
+            let before = ExpenseState(e)
+            context.delete(e)
+            return done(before.title, .recreateExpense(before))
+
+        case "gear_edit":
+            guard let g = MuseStore.gear(tid, context), !g.isGone else { return nil }
+            let before = GearState(g)
+            if !newTitle.isEmpty { g.name = String(newTitle.prefix(60)) }
+            if let gr = clearable(item.group), let v = gr { g.group = v }
+            if let o = item.ownership, ["own", "borrow", "rent"].contains(o) { g.defaultOwnership = o; g.owned = o == "own" }
+            if let l = clearable(item.lender) { g.defaultLender = l ?? "" }
+            if let r = item.rentPerDay, r >= 0 { g.rentPerDay = Int(r.rounded()) }
+            if let d = item.deposit, d >= 0 { g.deposit = Int(d.rounded()) }
+            return done(g.name, .restoreGear(before))
 
         default:
             return nil

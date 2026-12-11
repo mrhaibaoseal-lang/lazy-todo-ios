@@ -79,12 +79,28 @@ enum DrawerDefaults {
         if changed { try? context.save() }
     }
 
+    /// 舊資料：還沒有任何抽屜標某種用途時，把預設名稱的那個抽屜標上（之後改名也認得）。
+    @MainActor
+    static func migrateRoles(_ context: ModelContext) {
+        let drawers = (try? context.fetch(FetchDescriptor<Drawer>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
+        var changed = false
+        for r in DrawerRole.allCases where !drawers.contains(where: { $0.role == r.rawValue }) {
+            if let d = drawers.first(where: { $0.role.isEmpty && $0.name == r.defaultName }) {
+                d.role = r.rawValue
+                changed = true
+            }
+        }
+        if changed { try? context.save() }
+    }
+
     @MainActor
     static func seedIfNeeded(_ context: ModelContext) {
         let count = (try? context.fetchCount(FetchDescriptor<Drawer>())) ?? 0
-        guard count == 0 else { migrateIcons(context); return }
+        guard count == 0 else { migrateIcons(context); migrateRoles(context); return }
         for (i, s) in specs.enumerated() {
-            context.insert(Drawer(name: s.name, icon: s.icon, colorKey: s.colorKey, keywords: s.keywords, sortIndex: i))
+            let d = Drawer(name: s.name, icon: s.icon, colorKey: s.colorKey, keywords: s.keywords, sortIndex: i)
+            d.role = DrawerRole.allCases.first { $0.defaultName == s.name }?.rawValue ?? ""
+            context.insert(d)
         }
         try? context.save()
     }

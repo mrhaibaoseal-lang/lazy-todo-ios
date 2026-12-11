@@ -49,6 +49,19 @@ struct MuseInboxItem: Codable, Identifiable, Equatable {
     var finished: Bool?
     var done: Bool?
     var tentative: Bool?
+    // 1.1.0 安全欄位（舊版 Worker 沒有 → 都是 nil）
+    /// Worker 認為要先問使用者：delete／batch／rewrite
+    var confirm: String?
+    /// AI 讀快照時看到的值（App 套用前比對，不一樣＝使用者在手機上改過）
+    var expect: [String: String]?
+    /// 誰送的：muse／claude
+    var source: String?
+    // note／checklist 帶 due 時要不要另外建一件待辦（預設要）
+    var makeTodo: Bool?
+    // 課程專案設定（project_edit）
+    var classSlots: String?
+    var geminiURL: String?
+    var termStart: String?
 }
 
 struct MuseInboxResponse: Codable {
