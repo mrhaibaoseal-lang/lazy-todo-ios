@@ -17,6 +17,7 @@ struct PageEntry: TimelineEntry {
     let monthDays: [Date]
     let monthStart: Date
     let upcoming: [DayAgenda.Item]   // 月：接下來的期限
+    var later: [DayAgenda.Item] = [] // 週：後天起的事（一週下面的「接下來」）
 
     var today: Date { Calendar.current.startOfDay(for: date) }
     /// 沒完成的（已完成不顯示）
@@ -45,10 +46,15 @@ enum PageData {
             .flatMap { k in (byDay[k] ?? []).filter { !$0.done } }
             .prefix(3)
         let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today
+        let dayAfter = cal.date(byAdding: .day, value: 2, to: today) ?? today
+        let later = byDay.keys.filter { $0 >= dayAfter }.sorted()
+            .flatMap { k in (byDay[k] ?? []).filter { !$0.done } }
+            .prefix(8)
         let r = DayAgenda.reminders(tomorrow: (byDay[tomorrow] ?? []).filter { !$0.done },
                                     gear: DayAgenda.gearReminders(now: now, in: ctx), now: now)
         return PageEntry(date: now, noAppGroup: false, strip: strip, reminders: r.shown, hiddenReminders: r.hidden,
-                         byDay: byDay, monthDays: monthDays, monthStart: monthStart, upcoming: Array(upcoming))
+                         byDay: byDay, monthDays: monthDays, monthStart: monthStart, upcoming: Array(upcoming),
+                         later: Array(later))
     }
 
     static func sample() -> PageEntry {
@@ -69,7 +75,8 @@ enum PageData {
         return PageEntry(date: now, noAppGroup: false, strip: strip, reminders: r.shown, hiddenReminders: r.hidden,
                          byDay: byDay, monthDays: DayAgenda.monthGrid(containing: now),
                          monthStart: cal.dateInterval(of: .month, for: now)?.start ?? today,
-                         upcoming: byDay.keys.sorted().flatMap { byDay[$0] ?? [] }.prefix(3).map { $0 })
+                         upcoming: byDay.keys.sorted().flatMap { byDay[$0] ?? [] }.prefix(3).map { $0 },
+                         later: byDay.keys.filter { $0 >= strip[2] }.sorted().flatMap { byDay[$0] ?? [] })
     }
 }
 
@@ -208,18 +215,25 @@ struct WeekFocusView: View {
     let entry: PageEntry
 
     var body: some View {
-        // 今天清單放得下幾件就放幾件（最多 5）：大螢幕 4–5 件，小螢幕 iPhone 自動少放
+        // 由大到小試，第一個放得下的就用：今天清單（最多 5）優先，「接下來」先被縮掉，
+        // 所以先固定今天的件數、把接下來從多試到 0，再少放一件今天。只放整行，不會裁半行。
         ViewThatFits(in: .vertical) {
-            layout(cap: 5)
-            layout(cap: 4)
-            layout(cap: 3)
-            layout(cap: 2)
-            layout(cap: 1)
+            ForEach(fits, id: \.self) { layout(cap: $0.cap, next: $0.next) }
         }
         .environment(\.colorScheme, .dark)
     }
 
-    private func layout(cap: Int) -> some View {
+    private struct Fit: Hashable { let cap: Int; let next: Int }
+
+    private var fits: [Fit] {
+        let maxCap = max(1, min(5, entry.open(entry.today).count))
+        let maxNext = min(6, entry.later.count)
+        return stride(from: maxCap, through: 1, by: -1).flatMap { c in
+            stride(from: maxNext, through: 0, by: -1).map { Fit(cap: c, next: $0) }
+        }
+    }
+
+    private func layout(cap: Int, next: Int) -> some View {
         let cal = Calendar.current
         let items = entry.open(entry.today)
         let shown = Array(items.prefix(cap))
@@ -262,6 +276,29 @@ struct WeekFocusView: View {
                 }
             }
             .padding(.top, 10)
+            if next > 0 { laterSection(Array(entry.later.prefix(next))) }
+        }
+    }
+
+    /// 接下來：細線＋「接下來」小標，每行左邊固定寬灰色「12/14 一」、右邊 13pt 白字（照 docs/design/widget-large-next.png）
+    private func laterSection(_ rows: [DayAgenda.Item]) -> some View {
+        let cal = Calendar.current
+        return VStack(alignment: .leading, spacing: 0) {
+            Rectangle().fill(WeekPalette.rule).frame(height: 1).padding(.top, 12)
+            Text("接下來").font(.system(size: 11)).tracking(0.5).foregroundStyle(WeekPalette.gray)
+                .padding(.top, 8).padding(.bottom, 4)
+            ForEach(rows) { it in
+                Link(destination: pageDayURL(it.date)) {
+                    HStack(spacing: 10) {
+                        Text("\(cal.component(.month, from: it.date))/\(cal.component(.day, from: it.date)) \(weekdayName(it.date))")
+                            .font(.system(size: 13)).foregroundStyle(WeekPalette.gray)
+                            .lineLimit(1).frame(width: 54, alignment: .leading)
+                        Text(it.title).font(.system(size: 13)).foregroundStyle(WeekPalette.text).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
         }
     }
 
