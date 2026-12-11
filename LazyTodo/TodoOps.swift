@@ -8,15 +8,41 @@ enum TodoOps {
         guard todo.isDone != done else { return }
         todo.isDone = done
         todo.doneAt = done ? Date() : nil
+        followUp(todo, done, in: context)
+        try? context.save()
+        WidgetSync.refresh(context)
+        Task { await ReviewScheduler.reschedule(context) }
+    }
+
+    /// 完成／取消完成之後的連帶動作：重複待辦產生或收回下一次。
+    @MainActor
+    private static func followUp(_ todo: TodoItem, _ done: Bool, in context: ModelContext) {
         if done, todo.rule.isRepeating, !todo.repeatSpawned {
             todo.repeatSpawned = true
             todo.spawnedNextID = spawnNext(from: todo, in: context)?.id
         } else if !done, todo.repeatSpawned {
             reclaimNext(of: todo, in: context)
         }
+    }
+
+    /// 小工具上打勾過的待辦：App 回前景時補做重複待辦的下一次（提醒由呼叫端接著重排）。
+    /// 小工具已經把 isDone 寫進資料庫，但 App 記憶體裡的可能還是舊的，所以這裡不看 isDone 有沒有變，直接套用。
+    @MainActor
+    static func applyWidgetToggles(_ context: ModelContext) {
+        let toggles = WidgetToggles.drain()
+        guard !toggles.isEmpty else { return }
+        for (id, done) in toggles {
+            var d = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.id == id })
+            d.fetchLimit = 1
+            guard let todo = (try? context.fetch(d))?.first, !todo.isGone else { continue }
+            if todo.isDone != done {
+                todo.isDone = done
+                todo.doneAt = done ? Date() : nil
+            }
+            followUp(todo, done, in: context)
+        }
         try? context.save()
         WidgetSync.refresh(context)
-        Task { await ReviewScheduler.reschedule(context) }
     }
 
     /// 重複待辦：產生下一次（日期往後推，推到今天或以後）。
