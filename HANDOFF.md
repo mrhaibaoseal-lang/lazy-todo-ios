@@ -238,7 +238,7 @@
   - 行數：`ViewThatFits` 依序試（今天件數 5→1）×（這週 6→0 天），先縮這週、再縮今天，只放整行。
   - **填滿（使用者 iPhone 16 Plus／iOS 27 實測大型 364×379–382pt，build 122 底部空約 128pt）**：草稿 `docs/design/widget-large-week-16plus.html`／`.png`（364×382 實寸）。「週」關掉系統邊距（`contentMarginsDisabled`），自己留上下 14、左右 16；今天的行最高長到 44、這週的行最高 36，選好行數後多的高度由這些行按比例分掉，不再空在底部（行數少到全部長滿上限才會剩空白）。圈圈和標題間距 8、「今天 N 件」一般字重、別忘了各行不另加上距，照新草稿。
   - 中型「月」沒改：364×170 扣掉系統邊距後內容約 332×138，月曆約 131–133pt、接下來約 125pt，已接近填滿。
-  - **iOS 27 直式特大（systemExtraLargePortrait，約 364×594）沒做**：CI 的 `macos-26` runner 預設 Xcode 26.6（iOS 26.5 SDK），沒有 iOS 27 SDK。GitHub 另有 `xcode-27` runner 標籤；要做得先把 build.yml 的 runs-on 換過去（或用 xcode-select 選 Xcode 27），再加 `if #available(iOS 27)` 的家族。使用者的整合草稿說明（上半大型＋下半中型）在 HANDOFF 這段之後的工作串訊息裡，尚未存檔。
+  - **iOS 27 直式特大（systemExtraLargePortrait，約 364×594）沒做**：CI 的 `macos-26` runner 預設 Xcode 26.6（iOS 26.5 SDK），沒有 iOS 27 SDK。GitHub 另有 `xcode-27` runner 標籤；要做得先把 build.yml 的 runs-on 換過去（或用 xcode-select 選 Xcode 27），再加 `if #available(iOS 27)` 的家族。版面草稿（上半大型＋細線＋下半中型的月曆和接下來，接下來從這週最後一天之後開始）照文字規格重建成 `docs/design/widget-xl-draft.html`／`.png`，做之前先給使用者確認。
 
 ## AI 寫入後一鍵打開 App（2026-12-11，分支 claude/project-thread-tcn2dx）
 - 評估結論：iOS 不能讓 App 自己跳出來；自家 APNs 不可行（推播金鑰在 FlareStore 的開發者帳號，Feather 又改 Bundle ID）。Bark 推播評估過，使用者不想用 → 這次只做深連結，AI 回覆附連結讓使用者點。
