@@ -133,7 +133,7 @@ struct TodayRow: View {
     let divider: Bool
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             lead
             Link(destination: pageDayURL(item.date)) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -153,6 +153,8 @@ struct TodayRow: View {
             }
         }
         .padding(.vertical, 7)
+        // 版面有多的高度時，行會按比例長高（最多 44），把小工具填滿而不是空在底部
+        .frame(maxHeight: 44)
         .overlay(alignment: .bottom) {
             if divider { Rectangle().fill(WeekPalette.rule).frame(height: 1) }
         }
@@ -194,7 +196,6 @@ struct ReminderBlock: View {
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.top, i == 0 ? 3 : 2)
             }
         }
         .padding(.horizontal, 10)
@@ -240,7 +241,7 @@ struct WeekFocusView: View {
                     .font(.system(size: 15, weight: .semibold)).foregroundStyle(WeekPalette.text)
                 Spacer()
                 Text("今天 \(items.count) 件")
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(WeekPalette.orange)
+                    .font(.system(size: 13)).foregroundStyle(WeekPalette.orange)
             }
             Text("今天要做").font(.system(size: 11)).tracking(0.5).foregroundStyle(WeekPalette.gray)
                 .padding(.top, 10)
@@ -276,7 +277,7 @@ struct WeekFocusView: View {
             Text("這週").font(.system(size: 11)).tracking(0.5).foregroundStyle(WeekPalette.gray)
                 .padding(.top, 10).padding(.bottom, 2)
             ForEach(Array(days.enumerated()), id: \.element) { i, d in
-                weekRow(d).overlay(alignment: .bottom) {
+                weekRow(d).frame(maxHeight: 36).overlay(alignment: .bottom) {
                     if i < days.count - 1 { Rectangle().fill(WeekPalette.rule).frame(height: 1) }
                 }
             }
@@ -414,8 +415,10 @@ struct PageWidgetView: View {
         Group {
             if entry.noAppGroup {
                 Text("讀不到 App 資料").font(.caption).foregroundStyle(.red)
+                    .padding(family == .systemLarge ? 16 : 0)
             } else if family == .systemLarge {
-                WeekFocusView(entry: entry)
+                // 邊距照草稿 docs/design/widget-large-week-16plus.html：上下 14、左右 16（小工具已關掉系統預設邊距）
+                WeekFocusView(entry: entry).padding(.vertical, 14).padding(.horizontal, 16)
             } else {
                 MonthDeadlineView(entry: entry)
             }
@@ -430,6 +433,7 @@ struct PageWidgetView: View {
 struct WeekFocusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "WeekFocusWidget", provider: PageProvider()) { PageWidgetView(entry: $0) }
+            .contentMarginsDisabled()
             .configurationDisplayName("週")
             .description("今天要做什麼、別忘了什麼、這週每天幾件；點圈圈直接完成。")
             .supportedFamilies([.systemLarge])
