@@ -25,7 +25,8 @@ final class LazyTodoUITests: XCTestCase {
     }
 
     private func text(_ s: String) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch
+        // iOS 27 起清單列裡的字常被合併成按鈕／儲存格，不一定是 staticText，所以找任何元素的文字
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch
     }
 
     private func goTab(_ name: String) {
