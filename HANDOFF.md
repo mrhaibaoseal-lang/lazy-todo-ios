@@ -213,15 +213,16 @@
 - 舊的「今日待辦／最新筆記／快速輸入」保留。
 - 實機未驗證：小工具上打勾後 App 畫面是否立刻更新（跨程序的 SwiftData 快取）、大型在小螢幕 iPhone 是否擠。
 
+
+- **第二版（2026-12-11，使用者嫌第一版不好看，要現代簡潔、整頁主畫面）**：`LazyTodoWidget/PageWidgets.swift`，跟系統淺色／深色。
+  - 大型「週」（`WeekFocusWidget`）：大字日期＋「還有 N 件」、所選那天最多 3 張圓角卡（色條、清單／專案名、+N，待辦點了完成，已完成不顯示）、下方今天起 7 天日期列（選中反白，最多 3 點）。點日期＝`SelectWeekDayIntent` 存 App Group `lazytodo.widgetWeekDay/At`，30 分鐘或午夜後回到今天。
+  - 中型「月」（`MonthDeadlineWidget`）：左月曆（週一開頭、今天實心圓、最多 2 點，點日期開行事曆），右「接下來」3 件（今天起 60 天內沒完成的待辦／里程碑／期限，「明天」「12/18 · 7 天後」）。
+  - 第一版「本週＋本月」和舊小工具都保留。
+
 ## AI 寫入後一鍵打開 App（2026-12-11，分支 claude/project-thread-tcn2dx）
 - 評估結論：iOS 不能讓 App 自己跳出來；自家 APNs 不可行（推播金鑰在 FlareStore 的開發者帳號，Feather 又改 Bundle ID）。Bark 推播評估過，使用者不想用 → 這次只做深連結，AI 回覆附連結讓使用者點。
 - `AppRouter.link(for:)`（`LazyTodo/Router.swift`）把 `lazytodo://` 解析成 `AppRouter.Link`；`RootView.handle` 照它導航。未知路由、格式錯誤（例如 note 的 id 不是 UUID）一律只開今日頁。
 - `lazytodo://inbox`：收掉 RootView／今日頁開著的 sheet → 今日頁 → 捲到最上面（`inboxTick`，`MuseConfirmCard`／`MuseRecentCard` 在那）→ `MuseSync.sync(force: true)`。同步正在跑時再點，做完會補拉一次（`rerunRequested`）。已套用的靠原本的 applied 紀錄防重複；連結不帶資料、不觸發確認或刪除。
 - `lazytodo://today` 只開今日頁。舊連結（quick／todos／calendar／class／note）行為不變。
 - 測試：`LazyTodoTests/DeepLinkTests.swift`。Worker 沒改；`muse-bridge/README.md` 加了「寫完後一鍵打開 App」，給 Muse／Claude 的自訂指示範例。
-- 沒做：Bark 推播、小工具「待確認 N 件」（等 PR #31 小工具改版合併後再說）。實機要驗證：App 被滑掉（冷啟動）和在背景（熱啟動）時點連結都停在確認卡；Muse／Claude 聊天裡的 `lazytodo://` 連結點不點得開。
-
-- **第二版（2026-12-11，使用者嫌第一版不好看，要現代簡潔、整頁主畫面）**：`LazyTodoWidget/PageWidgets.swift`，跟系統淺色／深色。
-  - 大型「週」（`WeekFocusWidget`）：大字日期＋「還有 N 件」、所選那天最多 3 張圓角卡（色條、清單／專案名、+N，待辦點了完成，已完成不顯示）、下方今天起 7 天日期列（選中反白，最多 3 點）。點日期＝`SelectWeekDayIntent` 存 App Group `lazytodo.widgetWeekDay/At`，30 分鐘或午夜後回到今天。
-  - 中型「月」（`MonthDeadlineWidget`）：左月曆（週一開頭、今天實心圓、最多 2 點，點日期開行事曆），右「接下來」3 件（今天起 60 天內沒完成的待辦／里程碑／期限，「明天」「12/18 · 7 天後」）。
-  - 第一版「本週＋本月」和舊小工具都保留。
+- 沒做：Bark 推播、小工具「待確認 N 件」（PR #31 已合併，之後可加在「週」小工具）。實機要驗證：App 被滑掉（冷啟動）和在背景（熱啟動）時點連結都停在確認卡；Muse／Claude 聊天裡的 `lazytodo://` 連結點不點得開。
