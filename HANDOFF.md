@@ -212,3 +212,7 @@
 - 深連結 `lazytodo://calendar/YYYY-MM-DD` → `AppRouter.calendarDay` → 行事曆跳到那天（清單模式會切回月）。
 - 舊的「今日待辦／最新筆記／快速輸入」保留。
 - 實機未驗證：小工具上打勾後 App 畫面是否立刻更新（跨程序的 SwiftData 快取）、大型在小螢幕 iPhone 是否擠。
+- **第二版（2026-12-11，使用者嫌第一版不好看，要現代簡潔、整頁主畫面）**：`LazyTodoWidget/PageWidgets.swift`，跟系統淺色／深色。
+  - 大型「週」（`WeekFocusWidget`）：大字日期＋「還有 N 件」、所選那天最多 3 張圓角卡（色條、清單／專案名、+N，待辦點了完成，已完成不顯示）、下方今天起 7 天日期列（選中反白，最多 3 點）。點日期＝`SelectWeekDayIntent` 存 App Group `lazytodo.widgetWeekDay/At`，30 分鐘或午夜後回到今天。
+  - 中型「月」（`MonthDeadlineWidget`）：左月曆（週一開頭、今天實心圓、最多 2 點，點日期開行事曆），右「接下來」3 件（今天起 60 天內沒完成的待辦／里程碑／期限，「明天」「12/18 · 7 天後」）。
+  - 第一版「本週＋本月」和舊小工具都保留。
