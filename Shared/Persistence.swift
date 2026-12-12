@@ -10,13 +10,27 @@ enum Persistence {
     /// 沒能打開正常的資料庫時的說明（App 會在今日頁顯示，不會默默換成一個空的資料庫讓人以為資料不見）。
     nonisolated(unsafe) static var warning: String?
 
+    /// 金魚腦專屬的資料庫檔（2026-12-13 起）。
+    /// 不能用 SwiftData 預設的 default.store：Feather 簽名會讓每個自製 App 都拿到同一個 App Group，
+    /// 別的 App（世新課表、健身）用預設設定就會打開同一個 default.store，把金魚腦的資料表改掉。
+    static var groupStoreURL: URL? {
+        guard let base = SharedStore.containerURL else { return nil }
+        let dir = base.appendingPathComponent("Library/Application Support/LazyTodo", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("LazyTodo.store")
+    }
+
+    /// App 自己沙盒裡的備用位置（明確指定，不用預設值，預設值一樣會跑到 App Group）。
+    static var sandboxStoreURL: URL? {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        let dir = base.appendingPathComponent("LazyTodo", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("LazyTodo.store")
+    }
+
     static let shared: ModelContainer = {
-        if SharedStore.containerURL != nil {
-            let config = ModelConfiguration(
-                schema: schema,
-                groupContainer: .identifier(SharedStore.appGroupID),
-                cloudKitDatabase: .none
-            )
+        if let url = groupStoreURL {
+            let config = ModelConfiguration("LazyTodo", schema: schema, url: url, cloudKitDatabase: .none)
             do {
                 return try ModelContainer(for: schema, configurations: [config])
             } catch {
@@ -26,8 +40,10 @@ enum Persistence {
             warning = "這次安裝沒帶到 App Group，資料暫時存在 App 自己的空間，小工具和分享選單讀不到。"
         }
         // App Group 沒帶到時退回 App 自己的沙盒，至少 App 還能用。
-        let local = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
-        if let c = try? ModelContainer(for: schema, configurations: [local]) { return c }
+        if let url = sandboxStoreURL,
+           let c = try? ModelContainer(for: schema, configurations: [ModelConfiguration("LazyTodoLocal", schema: schema, url: url, cloudKitDatabase: .none)]) {
+            return c
+        }
         warning = (warning ?? "") + "（目前是暫存模式，關掉 App 資料就會不見）"
         let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         return try! ModelContainer(for: schema, configurations: [memory])
