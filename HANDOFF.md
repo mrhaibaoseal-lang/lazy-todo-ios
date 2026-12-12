@@ -257,3 +257,10 @@
 - `muse-bridge/src/open.js`：`GET /o/<OPEN_SECRET>/<代號>`，代號 f＝feather://、i＝lazytodo://inbox、t＝lazytodo://today、s＝shiftpay://pending、b＝imbrokeaf://pending。回小 HTML（`location.replace`＋備用按鈕）。密語不對／沒設（Worker 密鑰 `OPEN_SECRET`，16–128 英數，Cloudflare 後台設定，使用者 12-11 已設）／代號不對一律 404；不碰 D1、不帶資料。
 - `lazytodo_add`／`lazytodo_change` 寫入成功時回覆附 `[打開懶人待辦](…/o/<密語>/i)`；唯讀工具 `lazytodo_open_link(code)` 回完整網址，給打工薪水帳、記帳寫完後用。密語不要寫進 repo 或聊天。
 - 測試 `muse-bridge/test/open.test.js`。
+
+- **2026-12-12 里程碑逾期提醒**：
+  - `Project.overdueMuted`（Bool，預設 false＝提醒開；用「關掉」當欄位，舊資料遷移後自動是開）＋`overdueAlert` 計算屬性、`dueMilestones()`；`Milestone.overdueDays()`（今天到期＝0、逾期＝正數，只看日期）。備份 `ProjectDTO.overdueMuted` 選填。
+  - 今日頁最上方（標題下）「逾期未完成」區塊＋紅色總數徽章：逾期（紅字「逾期 N 天」）與今天到期（橘字「今天到期」）的未完成里程碑，逾期久的排前面；每列只有「完成」按鈕，點左邊進專案。沒有就不顯示。已完成的專案不算。
+  - 專案編輯頁「逾期提醒」開關（說明「里程碑過期未完成時，顯示在今日頁」）。關掉＝不進今日頁、時間軸不變紅，里程碑不會被自動標完成。
+  - 專案時間軸：逾期未完成的里程碑整列紅底、日期紅字、標「逾期 N 天」（僅提醒開著的專案）。
+  - 測試 `LazyTodoTests/OverdueTests.swift`。實機未驗證。
