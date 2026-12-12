@@ -271,3 +271,38 @@
 - **Worker**（`muse-bridge/src/notes.js`）：MCP 工具 `lazytodo_read_note(id, page?, images?)`：第一次叫＝在 D1 `muse_note_share` 記 pending、回打開 App 連結；App 傳好後再叫＝回文字（Markdown）＋MCP `image` 內容（每頁最多 8 張、約 3 MB，`page` 分頁）；Muse 另外附 30 分鐘失效的 `/f/<隨機碼>` 圖片網址（D1 `muse_note_links`）。傳過又改了→先回舊版並重新請求。App API：`GET /api/note-requests`、`PUT /api/note-content/<id>/<版本>/<n>`（圖）、`PUT /api/note-content/<id>/<版本>`（manifest，最後送）、`POST /api/note-refuse/<id>`、`GET /api/note-shares`、`DELETE /api/note-content`。圖在 R2 `lazytodo-files`（binding `FILES`）的 `ondemand/`；每日 cron（台灣 03:17）刪過期，重傳刪舊版。快照工具會在已傳的筆記加 `aiShared`。測試 `muse-bridge/test/notes.test.js`（假 R2 在 `test/d1.js`）。
 - **App**（`LazyTodo/Muse/MuseNoteShare.swift`）：`MuseNoteShare.process` 在每次同步（回前景）、進背景、iOS 背景刷新（`MuseBackground`，`.backgroundTask(.appRefresh)`，Info.plist 加 `fetch`＋`BGTaskSchedulerPermittedIdentifiers`）時拉要求 → `MuseNoteExport.build`（區塊轉 Markdown；照片長邊 1568 JPEG＋OCR 文字、機位圖／分鏡用 `PlanImage.render` 出圖＋文字描述擺位、PDF 前 40 頁出圖＋文字層（12/12 使用者要求從 10 頁調高）；最多 40 張、28 MB）→ 上傳。設定頁「Muse 連接」多「AI 看完整筆記」區段（允許／每次先問我／最近傳過／一鍵清除）；「讓 AI 看完整內容」子選單 `MuseNoteShareMenu`（現在傳、不給 AI 看＝`lazytodo.muse.noteShare.locked`）：一般筆記在編輯器 ⋯、PDF 在 PDF 內頁右上 ⋯、所有筆記在筆記牆長按（PDF 入口 12/12 補上，原本漏掉）；今日頁 `MuseNoteShareCard`（正在傳／已傳／先問我的「傳／不要」）。快照筆記多 `blocks` 摘要（`museBlockSummary`）。測試 `LazyTodoTests/MuseNoteShareTests.swift`。
 - 實機要驗證：Claude 自訂連接器是否把 MCP 圖片給模型看、Muse 能不能看圖（看不到時有文字版＋Muse 圖片網址）；背景刷新在 Feather 重簽後會不會跑；大篇上傳時間。
+
+## Bark 推播（2026-12-12，Worker 1.4.0，分支 claude/project-thread-lr4oez）
+規劃文件：https://claude.ai/artifact/5hfYjZ2K33z6D1J9tUvENv 。App 沒有自己的 APNs，借 Bark App 收推播；**App 端沒有改任何東西**。
+- **金鑰**：只放 lazytodo-muse Worker 的密鑰 `BARK_KEY`（Bark 首頁網址中間那段；整串網址貼進去也認得）。選配 `BARK_ENC_KEY`：Bark「加密設定」選 AES256＋GCM＋noPadding，金鑰 32 字（AES128 則 16 字）、IV 隨便填 12 字（Worker 每則自己帶隨機 IV）。`PUSH_OFF=1` 全部關掉。沒設 `BARK_KEY` 一切照舊、安靜跳過。
+- **程式**：`muse-bridge/src/push.js`（`sendPush` 唯一出口：POST `https://api.day.app/push`、金鑰只在內容、連結白名單 `checkOpen`、頻率、10 分鐘去重、紀錄表 `muse_push` 只存雜湊留 14 天）；`hub.js`（`PushHub` 具名 entrypoint）；`core.js` 工具 `lazytodo_push`、寫入後 `autoPush`；`notes.js` 想看筆記時推；`index.js` 排程（每日清紀錄、每 30 分鐘催收件匣）。
+- **金魚腦的通知**（起床早報使用者說不做）：
+  1. AI（lazytodo_add／change）寫入後：「Muse／Claude 幫你寫了東西，收件匣有 N 件」→ lazytodo://inbox，Bark id `lazytodo-inbox`（新的蓋掉舊的）。
+  2. lazytodo_read_note 第一次要求、App 還沒上傳：「Claude 想看《…》」→ lazytodo://inbox。
+  3. 使用者叫 AI 推：`lazytodo_push`（title、body、open、urgent）。
+  4. 新版本：feather-source Worker 每 5 分鐘把各 App 最新 Release 交給 `PushHub.releases()`，新的才推「XX 0.2.0 (150) 可以更新了」→ feather://（第一次只記下不推）。
+  5. 收件匣放超過 2 小時沒匯入：催一次（同一批不再催；台灣 0–8 點不催）。
+- **頻率**：ai 每小時 6／每天 30；lazytodo 10／40；release 15／30；每個 app:<名> 10／30；全部每天 80。
+- **連結白名單**：代號 i t f s b、`lazytodo://inbox|today|todos|quick|class|calendar/日期|note/<id>`、`feather://`、`shiftpay://`、`imbrokeaf://`（`APP_SCHEMES`，或變數 `PUSH_EXTRA_SCHEMES` 逗號分隔）、`https://*.mr-haibaoseal.workers.dev`、`https://github.com/mrhaibaoseal-lang/…`。其他一律拒絕、整則不推。
+
+### 其他 App 怎麼接（記帳 ImbrokeAF、打工薪水帳、UFC…）
+1. 那個 App 的 Cloudflare Worker `wrangler.toml` 加：
+   ```toml
+   [[services]]
+   binding = "PUSH"
+   service = "lazytodo-muse"
+   entrypoint = "PushHub"
+   ```
+2. 程式裡：
+   ```js
+   const r = await env.PUSH.notify({ app: "imbroke", title: "本月餐費超過預算", body: "已花 5,200／5,000 元", open: "imbrokeaf://pending", urgent: false });
+   // r = { status: "sent" | "duplicate" | "limited" | "off" | "invalid" | "failed", ok, message }
+   ```
+   - `app`：2–20 個小寫英數字，決定頻率額度和通知分組，不能冒用 lazytodo／ai。
+   - `open`：只能是白名單；新 App 的 scheme（例如 UFC）要先加進 `push.js` 的 `APP_SCHEMES` 再部署 lazytodo-muse，或在 Cloudflare 設 `PUSH_EXTRA_SCHEMES`。
+   - `id`（選填）：同 id 的新通知會蓋掉舊的，適合「目前狀態」類。
+   - 失敗不會丟例外，看 `status` 就好；推播失敗不要讓主流程失敗。
+3. 沒有 Worker 的 App：新版本通知自動有；自己的事件要先有 Worker，或用 iPhone 本機通知。
+4. 鬧鐘、到期這種要準時、離線也要響的，用本機通知，不要用 Bark。
+- Service Binding 只有同一個 Cloudflare 帳號、有綁的 Worker 呼叫得到；被綁的 lazytodo-muse 要先部署 1.4.0，綁它的 Worker 才部署得上去。
+- 這個雲端環境連不到 workers.dev，實機要使用者自己測：裝 Bark → 貼金鑰 → 叫 Claude「推一則測試給我」。
