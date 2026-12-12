@@ -259,3 +259,9 @@
 - 測試 `muse-bridge/test/open.test.js`。
 
 - **改名「金魚腦」＋換圖示（2026-12-12）**：只改看得到的名字：三個 Info.plist 的 CFBundleDisplayName（金魚腦／金魚腦小工具）、App 內約 19 處文字、Muse 轉址頁與工具回覆的 App 名（Worker 1.2.1）。**Bundle ID、App Group、`lazytodo.` key、`lazytodo://`、target／Worker／MCP 工具名都沒動**，所以 Feather 當成同一個 App 更新、資料不受影響；Feather 來源的名稱由發佈 action 讀 IPA 顯示名自動變成金魚腦。圖示 G2「琥珀玻璃金魚」：原始 SVG 在 `drafts/goldfish-icon/v5/`（一般／深色／黑白），用 `render.js`（Playwright）出 1024 PNG 後放進 `Assets/AppIcons.xcassets` 三個 appiconset 與 `Assets/AppIcon-1024.png`；設定頁換圖示的「主色」預覽色改成深藍。過程中淘汰的草稿在 `drafts/goldfish-icon/`（A／B／C、v2–v4），使用者偏好：要高級感、不要打勾、不要外溢光暈。
+- **2026-12-12 里程碑逾期提醒**：
+  - `Project.overdueMuted`（Bool，預設 false＝提醒開；用「關掉」當欄位，舊資料遷移後自動是開）＋`overdueAlert` 計算屬性、`dueMilestones()`；`Milestone.overdueDays()`（今天到期＝0、逾期＝正數，只看日期）。備份 `ProjectDTO.overdueMuted` 選填。
+  - 今日頁最上方（標題下）「逾期未完成」區塊＋紅色總數徽章：逾期（紅字「逾期 N 天」）與今天到期（橘字「今天到期」）的未完成里程碑，逾期久的排前面；收起時整個區塊最多 3 張：今天到期一律顯示且排前面，剩下位置給逾期最久的，其他收成「還有 N 個」可展開／收起（`OverdueList.visible`；今天到期超過 3 個時全部顯示）；徽章是全部總數；每列只有「完成」按鈕，點左邊進專案。沒有就不顯示。已完成的專案不算。下方「專案」區塊不再重複列出已在逾期區塊的今天到期里程碑。
+  - 專案編輯頁「逾期提醒」開關（說明「里程碑過期未完成時，顯示在今日頁」）。關掉＝不進今日頁、時間軸不變紅，里程碑不會被自動標完成。
+  - 專案時間軸：逾期未完成的里程碑整列紅底、日期紅字、標「逾期 N 天」（僅提醒開著的專案）。
+  - 測試 `LazyTodoTests/OverdueTests.swift`。實機未驗證。

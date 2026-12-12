@@ -201,6 +201,8 @@ final class Project {
     var classSlots: String = ""
     var geminiURL: String? = nil
     var termStart: Date? = nil
+    /// 逾期提醒關掉（false＝開，所以新專案和舊資料遷移後都是開）。
+    var overdueMuted: Bool = false
 
     @Relationship(deleteRule: .nullify, inverse: \Note.project)
     var notes: [Note] = []
@@ -238,6 +240,37 @@ final class Milestone {
     init(title: String, date: Date) {
         self.title = title
         self.date = date
+    }
+}
+
+extension Milestone {
+    /// 過期幾天：今天到期＝0、逾期＝正數；還沒到或已完成＝nil。只算日期，不看時間。
+    func overdueDays(now: Date = Date(), calendar cal: Calendar = .current) -> Int? {
+        guard !done else { return nil }
+        let d = cal.dateComponents([.day], from: cal.startOfDay(for: date), to: cal.startOfDay(for: now)).day ?? 0
+        return d >= 0 ? d : nil
+    }
+}
+
+/// 今日頁「逾期未完成」區塊要顯示哪些：收起時整個區塊最多 3 張；今天到期一律顯示且排前面，
+/// 剩下的位置給逾期最久的。今天到期超過 3 個時全部顯示、逾期全收。
+enum OverdueList {
+    static let collapsedLimit = 3
+
+    /// 回傳要顯示的（今天到期在前、再來逾期久的）和收起來的數量。
+    static func visible(_ ms: [Milestone], expanded: Bool, now: Date = Date()) -> (shown: [Milestone], hidden: Int) {
+        let withDays = ms.compactMap { m in m.overdueDays(now: now).map { (m, $0) } }
+        let overdue = withDays.filter { $0.1 > 0 }
+            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.date < $1.0.date }.map(\.0)
+        let today = withDays.filter { $0.1 == 0 }.map(\.0).sorted { $0.date < $1.date }
+        let room = max(0, collapsedLimit - today.count)
+        let keep = expanded ? overdue : Array(overdue.prefix(room))
+        return (today + keep, overdue.count - keep.count)
+    }
+
+    /// 是否需要「還有 N 個／收起」按鈕。
+    static func canCollapse(_ ms: [Milestone], now: Date = Date()) -> Bool {
+        visible(ms, expanded: false, now: now).hidden > 0
     }
 }
 
@@ -306,6 +339,18 @@ extension Project {
         guard let d = deadline else { return nil }
         let cal = Calendar.current
         return cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: d)).day
+    }
+
+    /// 逾期提醒：里程碑過期未完成時，顯示在今日頁、時間軸變紅。
+    var overdueAlert: Bool {
+        get { !overdueMuted }
+        set { overdueMuted = !newValue }
+    }
+
+    /// 要催的里程碑（逾期或今天到期、未完成）；專案已完成或關掉逾期提醒就不催。
+    func dueMilestones(now: Date = Date()) -> [Milestone] {
+        guard !finished, overdueAlert else { return [] }
+        return liveMilestones.filter { !$0.done && $0.overdueDays(now: now) != nil }
     }
 
     /// 最近有在寫的程度（給「最近在寫的專案排第一」用）。

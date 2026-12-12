@@ -159,6 +159,7 @@ struct NewProjectSheet: View {
     @State private var courseID: UUID?
     @State private var remind7 = true
     @State private var remind1 = true
+    @State private var overdueAlert = true
     @State private var showIconPicker = false
     @State private var loaded = false
     // 課程
@@ -200,6 +201,11 @@ struct NewProjectSheet: View {
                         Toggle("前 7 天提醒", isOn: $remind7)
                         Toggle("前 1 天提醒", isOn: $remind1)
                     }
+                }
+                Section {
+                    Toggle("逾期提醒", isOn: $overdueAlert)
+                } footer: {
+                    Text("里程碑過期未完成時，顯示在今日頁")
                 }
                 if kind == .course { courseSection }
                 if kind != .course && !courses.isEmpty {
@@ -279,6 +285,7 @@ struct NewProjectSheet: View {
         courseID = p.courseID
         remind7 = p.remindDays.contains(7)
         remind1 = p.remindDays.contains(1)
+        overdueAlert = p.overdueAlert
     }
 
     private func save() {
@@ -296,6 +303,7 @@ struct NewProjectSheet: View {
         p.deadline = hasDeadline ? deadline : nil
         p.courseID = courseID
         p.remindDays = [remind7 ? 7 : nil, remind1 ? 1 : nil].compactMap { $0 }
+        p.overdueAlert = overdueAlert
         if kind == .course {
             p.classSlots = ClassSchedule.encode(slots)
             let g = geminiURL.trimmingCharacters(in: .whitespacesAndNewlines)
