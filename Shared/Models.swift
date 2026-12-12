@@ -252,6 +252,21 @@ extension Milestone {
     }
 }
 
+/// 今日頁「逾期未完成」區塊要顯示哪些：今天到期一律顯示；逾期的平常只顯示最久的幾個。
+enum OverdueList {
+    static let collapsedLimit = 3
+
+    /// 回傳要顯示的（逾期久的在前、今天到期在後）和收起來的逾期數量。
+    static func visible(_ ms: [Milestone], expanded: Bool, now: Date = Date()) -> (shown: [Milestone], hidden: Int) {
+        let withDays = ms.compactMap { m in m.overdueDays(now: now).map { (m, $0) } }
+        let overdue = withDays.filter { $0.1 > 0 }
+            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.date < $1.0.date }.map(\.0)
+        let today = withDays.filter { $0.1 == 0 }.map(\.0).sorted { $0.date < $1.date }
+        let keep = expanded ? overdue : Array(overdue.prefix(collapsedLimit))
+        return (keep + today, overdue.count - keep.count)
+    }
+}
+
 enum ProjectKind: String, CaseIterable, Identifiable {
     case film, course, trip, app, blank
     var id: String { rawValue }

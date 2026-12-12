@@ -36,6 +36,7 @@ struct TodayView: View {
     @State private var foregroundBusy = false
     @State private var aiPaste: HandoffRecord?
     @State private var pasteBack: PasteBackItem?
+    @State private var overdueExpanded = false
     @EnvironmentObject private var router: AppRouter
     @ObservedObject private var muse = MuseSync.shared
 
@@ -734,14 +735,11 @@ struct TodayView: View {
     private var overdueMilestones: [Milestone] {
         let now = Date()
         return projects.flatMap { $0.dueMilestones(now: now) }
-            .sorted { a, b in
-                let da = a.overdueDays(now: now) ?? 0, db = b.overdueDays(now: now) ?? 0
-                return da != db ? da > db : a.date < b.date
-            }
     }
 
     @ViewBuilder private var overdueSection: some View {
         let ms = overdueMilestones
+        let v = OverdueList.visible(ms, expanded: overdueExpanded)
         if !ms.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
@@ -751,9 +749,23 @@ struct TodayView: View {
                         .padding(.horizontal, 8).padding(.vertical, 2)
                         .background(Color.red, in: Capsule())
                 }
-                ForEach(ms) { m in overdueRow(m) }
+                ForEach(v.shown) { m in overdueRow(m) }
+                if ms.filter({ ($0.overdueDays() ?? 0) > 0 }).count > OverdueList.collapsedLimit {
+                    Button {
+                        withAnimation { overdueExpanded.toggle() }
+                    } label: {
+                        Label(overdueExpanded ? "收起" : "還有 \(v.hidden) 個逾期",
+                              systemImage: overdueExpanded ? "chevron.up" : "chevron.down")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.8))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .animation(.default, value: ms.map(\.id))
+            .animation(.default, value: v.shown.map(\.id))
         }
     }
 
