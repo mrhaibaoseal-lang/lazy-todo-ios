@@ -257,3 +257,5 @@
 - `muse-bridge/src/open.js`：`GET /o/<OPEN_SECRET>/<代號>`，代號 f＝feather://、i＝lazytodo://inbox、t＝lazytodo://today、s＝shiftpay://pending、b＝imbrokeaf://pending。回小 HTML（`location.replace`＋備用按鈕）。密語不對／沒設（Worker 密鑰 `OPEN_SECRET`，16–128 英數，Cloudflare 後台設定，使用者 12-11 已設）／代號不對一律 404；不碰 D1、不帶資料。
 - `lazytodo_add`／`lazytodo_change` 寫入成功時回覆附 `[打開懶人待辦](…/o/<密語>/i)`；唯讀工具 `lazytodo_open_link(code)` 回完整網址，給打工薪水帳、記帳寫完後用。密語不要寫進 repo 或聊天。
 - 測試 `muse-bridge/test/open.test.js`。
+
+- **改名「金魚腦」＋換圖示（2026-12-12）**：只改看得到的名字：三個 Info.plist 的 CFBundleDisplayName（金魚腦／金魚腦小工具）、App 內約 19 處文字、Muse 轉址頁與工具回覆的 App 名（Worker 1.2.1）。**Bundle ID、App Group、`lazytodo.` key、`lazytodo://`、target／Worker／MCP 工具名都沒動**，所以 Feather 當成同一個 App 更新、資料不受影響；Feather 來源的名稱由發佈 action 讀 IPA 顯示名自動變成金魚腦。圖示 G2「琥珀玻璃金魚」：原始 SVG 在 `drafts/goldfish-icon/v5/`（一般／深色／黑白），用 `render.js`（Playwright）出 1024 PNG 後放進 `Assets/AppIcons.xcassets` 三個 appiconset 與 `Assets/AppIcon-1024.png`；設定頁換圖示的「主色」預覽色改成深藍。過程中淘汰的草稿在 `drafts/goldfish-icon/`（A／B／C、v2–v4），使用者偏好：要高級感、不要打勾、不要外溢光暈。

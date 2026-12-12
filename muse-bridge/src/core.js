@@ -21,7 +21,7 @@
 import { handleWake, WAKE_TOOLS, callWakeTool } from "./wake.js";
 import { handleOpen, openURL, OPEN_TARGETS } from "./open.js";
 
-export const VERSION = "1.2.0";
+export const VERSION = "1.2.1";
 export const LIMITS = {
   title: 200,
   body: 20000,
@@ -1045,7 +1045,7 @@ async function callTool(db, name, args, source = "muse", openLinks = {}) {
 
 /** 寫入成功後給 AI 的提示：附 https 轉址連結，使用者點了就打開 App 到待確認／剛匯入。 */
 function openHint(link) {
-  return `請在回覆最後附上這個連結讓使用者一鍵打開 App 匯入：[打開懶人待辦](${link})`;
+  return `請在回覆最後附上這個連結讓使用者一鍵打開 App 匯入：[打開金魚腦](${link})`;
 }
 
 async function handleRpc(db, msg, source = "muse", openLinks = {}) {
@@ -1059,9 +1059,9 @@ async function handleRpc(db, msg, source = "muse", openLinks = {}) {
       return rpcResult(msg.id, {
         protocolVersion: v,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "lazytodo-muse-bridge", title: "LazyTodo", version: VERSION },
+        serverInfo: { name: "lazytodo-muse-bridge", title: "金魚腦 LazyTodo", version: VERSION },
         instructions:
-          "LazyTodo 是使用者 iPhone 上的待辦／筆記 App（學校、拍片攝影、生活都用它）。" +
+          "LazyTodo（App 顯示名稱「金魚腦」）是使用者 iPhone 上的待辦／筆記 App（學校、拍片攝影、生活都用它）。" +
           "新增用 lazytodo_add（待辦、筆記、清單、專案＋日期表、花費、範本、器材、清單、抽屜，可一次多筆）；" +
           "改已有的東西（完成、改日期、搬清單、加內容、刪除…）先用 lazytodo_read_snapshot 找 id，再用 lazytodo_change。" +
           "所有寫入都在使用者下次打開 App 時才生效；刪除、一次改超過 3 筆、整篇換掉筆記內容，要使用者在 App 裡按確認。" +

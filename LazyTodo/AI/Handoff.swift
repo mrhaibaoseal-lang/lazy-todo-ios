@@ -75,7 +75,7 @@ enum Handoff {
         f.dateFormat = "M-d"
         let safe = title.replacingOccurrences(of: #"[/\\:?*"<>|]"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
-        let base = (safe.isEmpty ? "懶人待辦" : String(safe.prefix(40))) + " " + f.string(from: Date())
+        let base = (safe.isEmpty ? "金魚腦" : String(safe.prefix(40))) + " " + f.string(from: Date())
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("handoff-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var out: [URL] = []
@@ -274,7 +274,7 @@ struct HandoffSheet: View {
                 } header: {
                     Text("交給")
                 } footer: {
-                    Text(copied ? "已複製。AI 回覆後在那邊按「複製」，回來懶人待辦會問你要不要放回「\(payload.title)」。" : "按下去會先自動複製上面那段。")
+                    Text(copied ? "已複製。AI 回覆後在那邊按「複製」，回來金魚腦會問你要不要放回「\(payload.title)」。" : "按下去會先自動複製上面那段。")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -327,7 +327,7 @@ struct HandoffSheet: View {
         } header: {
             Text("送進 Gemini《\(payload.projectName)》")
         } footer: {
-            Text("分享選單裡選 Gemini（沒有的話選「儲存到檔案」，再從 Gemini 的＋加入）。檔名：\(payload.audioFiles.first?.lastPathComponent ?? payload.photoFiles.first?.lastPathComponent ?? "")。Gemini 整理好按「複製」，24 小時內回到懶人待辦都會問你要不要貼回這堂。"
+            Text("分享選單裡選 Gemini（沒有的話選「儲存到檔案」，再從 Gemini 的＋加入）。檔名：\(payload.audioFiles.first?.lastPathComponent ?? payload.photoFiles.first?.lastPathComponent ?? "")。Gemini 整理好按「複製」，24 小時內回到金魚腦都會問你要不要貼回這堂。"
                  + (payload.notebookURL == nil ? "到課程的「編輯專案」貼上筆記本連結，之後可以一鍵打開。" : ""))
         }
     }

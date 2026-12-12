@@ -143,7 +143,7 @@ final class ClassRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     func start(courseID: UUID?, courseName: String) async {
         if session != nil { return }
         guard await AVAudioApplication.requestRecordPermission() else {
-            error = "要在「設定 → 懶人待辦」打開麥克風，才能上課錄音"
+            error = "要在「設定 → 金魚腦」打開麥克風，才能上課錄音"
             return
         }
         session = ClassSession(courseID: courseID, courseName: courseName, startedAt: Date())

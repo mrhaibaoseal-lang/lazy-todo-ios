@@ -170,7 +170,7 @@ struct SettingsView: View {
 
     private var appIconOptions: [(title: String, name: String?, preview: AnyShapeStyle)] {
         [
-            ("主色（靛藍）", nil, AnyShapeStyle(LinearGradient(colors: [Color(red: 0.49, green: 0.49, blue: 0.96), Color(red: 0.26, green: 0.22, blue: 0.79)], startPoint: .topLeading, endPoint: .bottomTrailing))),
+            ("主色（琥珀金魚）", nil, AnyShapeStyle(LinearGradient(colors: [Color(red: 0.13, green: 0.15, blue: 0.29), Color(red: 0.02, green: 0.02, blue: 0.05)], startPoint: .topLeading, endPoint: .bottomTrailing))),
             ("深色", "AppIconDark", AnyShapeStyle(Color(red: 0.11, green: 0.11, blue: 0.12))),
             ("黑白", "AppIconMono", AnyShapeStyle(Color.black)),
         ]
@@ -225,7 +225,7 @@ struct SettingsView: View {
             case .ephemeral:
                 diag.notifOK = true; diag.notifDetail = "暫時允許"
             case .denied:
-                diag.notifOK = false; diag.notifDetail = "被拒絕（到 設定 > 通知 > 懶人待辦 打開）"
+                diag.notifOK = false; diag.notifDetail = "被拒絕（到 設定 > 通知 > 金魚腦 打開）"
             case .notDetermined:
                 diag.notifOK = false; diag.notifDetail = "還沒問過（按「10 秒後提醒我」）"
             @unknown default:
