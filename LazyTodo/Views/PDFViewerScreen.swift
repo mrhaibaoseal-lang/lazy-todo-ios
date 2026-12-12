@@ -165,6 +165,7 @@ struct PDFViewerScreen: View {
                             Button { handoff = Handoff.payload(note: note) } label: {
                                 Label("交給 AI（Gemini／Muse…）", systemImage: "paperplane")
                             }
+                            MuseNoteShareMenu(note: note)
                             if AIFeature.noteTidy.isOn {
                                 Button { showTidy = true } label: { Label("AI 整理", systemImage: "sparkles") }
                                     .disabled(note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -188,6 +189,7 @@ struct PDFViewerScreen: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { infoBar }
+            .museNoteShareAlert()
             .sheet(item: $handoff) { HandoffSheet(payload: $0) }
             .sheet(isPresented: $showTidy) {
                 // PDF 本身不動：整理結果存成一則新筆記（同專案、同抽屜），標題建議改 PDF 名稱

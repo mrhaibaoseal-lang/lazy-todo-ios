@@ -103,6 +103,7 @@ struct NotesView: View {
         Button {
             if let u = NoteExport.pdf(n) { shareURL = u }
         } label: { Label("分享 PDF", systemImage: "square.and.arrow.up") }
+        MuseNoteShareMenu(note: n)
         Button { n.archived = true; try? context.save() } label: { Label("收起來", systemImage: "archivebox") }
         Button { selecting = true; selected = [n.id] } label: { Label("選取多則", systemImage: "checkmark.circle.badge.plus") }
         Button(role: .destructive) { deleteNotes([n]) } label: { Label("刪除", systemImage: "trash") }
@@ -207,6 +208,7 @@ struct NotesView: View {
                 }
             }
         }
+        .museNoteShareAlert()
         .alert("PDF 匯入失敗", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
             Button("好") { importError = nil }
         } message: { Text(importError ?? "") }
