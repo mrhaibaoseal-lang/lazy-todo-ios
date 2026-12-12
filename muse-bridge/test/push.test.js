@@ -8,12 +8,22 @@ import {
 import { fakeD1 } from "./d1.js";
 
 const KEY = "AbCdEf1234567890xyz";
+const EK = "0123456789abcdef0123456789abcdef";
+
+async function decrypt(ek, b) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(ek), { name: "AES-GCM" }, false, ["decrypt"]);
+  const data = Uint8Array.from(atob(b.ciphertext), (c) => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: enc.encode(b.iv) }, key, data)));
+}
 const BASE = "https://lazytodo-muse.mr-haibaoseal.workers.dev";
 let env, sent, realFetch;
 
 function fakeBark(status = 200, code = 200) {
   return async (url, init) => {
-    sent.push({ url, body: JSON.parse(init.body) });
+    const raw = JSON.parse(init.body);
+    // 測試方便：把解密後的內容攤開在 body，原始送出的放 raw
+    sent.push({ url, raw, body: { ...raw, ...(raw.ciphertext ? await decrypt(EK, raw) : {}) } });
     return new Response(JSON.stringify({ code, message: "x" }), { status });
   };
 }
@@ -21,7 +31,7 @@ function fakeBark(status = 200, code = 200) {
 beforeEach(() => {
   resetSchemaFlagForTests();
   resetPushSchemaFlagForTests();
-  env = { DB: fakeD1(), BARK_KEY: KEY };
+  env = { DB: fakeD1(), BARK_KEY: KEY, BARK_ENC_KEY: EK };
   sent = [];
   realFetch = globalThis.fetch;
   globalThis.fetch = fakeBark();
@@ -55,6 +65,11 @@ test("沒設金鑰就安靜跳過，不打 Bark", async () => {
   assert.equal(sent.length, 0);
   const off = await sendPush({ ...env, BARK_KEY: KEY, PUSH_OFF: "1" }, { source: "ai", title: "嗨" });
   assert.equal(off.status, "off");
+  // 只有金鑰、沒有加密金鑰：一律不推明文
+  const plain = await sendPush({ ...env, BARK_KEY: KEY, BARK_ENC_KEY: undefined }, { source: "ai", title: "嗨" });
+  assert.equal(plain.status, "off");
+  assert.match(plain.message, /加密/);
+  assert.equal(sent.length, 0);
 });
 
 test("推一則：POST、金鑰在內容裡、回覆不含金鑰、紀錄不含內容", async () => {
@@ -69,6 +84,10 @@ test("推一則：POST、金鑰在內容裡、回覆不含金鑰、紀錄不含�
   assert.equal(sent[0].body.url, "lazytodo://today");
   assert.equal(sent[0].body.level, "timeSensitive");
   assert.ok(!JSON.stringify(r).includes(KEY));
+  // 明文欄位只有金鑰、等級、分組、加密資料，看不到內容
+  assert.deepEqual(Object.keys(sent[0].raw).sort(), ["ciphertext", "device_key", "group", "iv", "level"]);
+  assert.ok(!JSON.stringify(sent[0].raw).includes("交報告"));
+  assert.ok(!JSON.stringify(sent[0].raw).includes(EK));
   const rows = env.DB.raw.prepare("SELECT * FROM muse_push").all();
   assert.equal(rows.length, 1);
   assert.ok(!JSON.stringify(rows).includes("交報告"));
@@ -100,25 +119,19 @@ test("10 分鐘內同樣內容只推一次；每小時上限", async () => {
   assert.equal((await sendPush(env, { source: "app:imbroke", title: "超支" })).status, "sent");
 });
 
-test("加密：AES-GCM，內容不出現在明文欄位，用同一把鑰匙解得開", async () => {
-  const ek = "0123456789abcdef0123456789abcdef";
-  const r = await sendPush({ ...env, BARK_ENC_KEY: ek }, { source: "ai", title: "秘密標題", body: "秘密內容", open: "i" });
+test("加密：AES-GCM，level／icon／url 都在密文裡", async () => {
+  const r = await sendPush(env, { source: "ai", app: "lazytodo", title: "秘密標題", body: "秘密內容", open: "i" });
   assert.equal(r.status, "sent");
-  const b = sent[0].body;
-  assert.equal(b.title, undefined);
-  assert.equal(b.body, undefined);
-  assert.equal(b.url, undefined);
+  const b = sent[0].raw;
   assert.equal(b.iv.length, 12);
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey("raw", enc.encode(ek), { name: "AES-GCM" }, false, ["decrypt"]);
-  const data = Uint8Array.from(atob(b.ciphertext), (c) => c.charCodeAt(0));
-  const plain = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: enc.encode(b.iv) }, key, data)));
+  const plain = await decrypt(EK, b);
   assert.equal(plain.title, "金魚腦");
   assert.equal(plain.subtitle, "秘密標題");
-  assert.equal(plain.level, "active");
   assert.equal(plain.body, "秘密內容");
+  assert.equal(plain.level, "active");
   assert.equal(plain.url, "lazytodo://inbox");
-  assert.equal(typeof (await encryptPayload(ek, "abcdefghijkl", {})), "string");
+  assert.ok(plain.icon);
+  assert.equal(typeof (await encryptPayload(EK, "abcdefghijkl", {})), "string");
 });
 
 test("新版本：第一次只記下不推，之後新的才推", async () => {
@@ -206,7 +219,7 @@ test("AI 寫入後自動推「收件匣有 N 件」，用固定 id 蓋掉舊的"
 });
 
 test("沒設金鑰時寫入照常、不提推播", async () => {
-  delete env.BARK_KEY;
+  delete env.BARK_ENC_KEY;
   const t = await museToken();
   const r = await rpc(t, "lazytodo_add", { items: [{ kind: "todo", title: "交分鏡" }] });
   assert.ok(!r.result.isError);

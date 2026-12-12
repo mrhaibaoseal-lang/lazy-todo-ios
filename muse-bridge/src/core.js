@@ -22,7 +22,7 @@
 import { handleWake, WAKE_TOOLS, callWakeTool } from "./wake.js";
 import { handleOpen, openURL, OPEN_TARGETS } from "./open.js";
 import { NOTE_SCHEMA, NOTE_TOOLS, callNoteTool, handleNoteApi, handleFile, sharedNotes } from "./notes.js";
-import { sendPush, notifyInbox, barkKey, PUSH_LIMITS, PUSH_APPS, appForOpen } from "./push.js";
+import { sendPush, notifyInbox, pushReady, PUSH_LIMITS, PUSH_APPS, appForOpen } from "./push.js";
 
 export const VERSION = "1.4.0";
 export const LIMITS = {
@@ -1092,7 +1092,7 @@ async function callTool(env, name, args, source = "muse", openLinks = {}, origin
 
 /** 寫入成功後自動推 Bark「收件匣有 N 件」（沒設 BARK_KEY 就什麼都不做）。回一行給 AI 看的說明。 */
 async function autoPush(env, source) {
-  if (!barkKey(env)) return "";
+  if (!pushReady(env)) return "";
   const r = await notifyInbox(env, source);
   return r?.ok ? "已自動推通知到使用者的 iPhone（點了打開金魚腦匯入），不用再另外推；上面的連結還是附在回覆最後當備用。" : "";
 }

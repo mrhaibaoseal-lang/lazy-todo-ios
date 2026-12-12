@@ -6,9 +6,10 @@
 //   - 點了打開的連結只認白名單（自己 App 的 scheme、Feather、自己的 Worker、自己的 GitHub）。
 //   - 每個來源各自限頻率；同樣內容 10 分鐘內只推一次；全部加起來每天有上限。
 //   - 金鑰用 POST 放在內容裡（網址裡沒有），錯誤訊息只回狀態碼，任何回覆都不含金鑰。
-//   - 有 BARK_ENC_KEY 就用 AES-GCM 加密（Bark App 的加密設定），Bark 伺服器看不到內容。
+//   - 一律加密（使用者要求「全部開加密」）：用 BARK_ENC_KEY 做 AES-GCM（Bark App 的加密設定），Bark 伺服器看不到內容。
+//     沒設或格式不對就不推（不會退回明文）。其他 App 經過這裡也一樣，不用各自處理。
 //   - D1 只記時間、來源、內容雜湊、結果，留 14 天，不存通知文字。
-//   - 沒設 BARK_KEY、或設了 PUSH_OFF，全部安靜跳過。
+//   - 沒設 BARK_KEY／BARK_ENC_KEY、或設了 PUSH_OFF，全部安靜跳過。
 //
 // 來源（source）：
 //   ai        Claude／Muse 用 lazytodo_push 主動推（使用者叫它推的）
@@ -111,6 +112,11 @@ export function encKey(env) {
   return s.length === 16 || s.length === 32 ? s : null;
 }
 
+/** 金鑰、加密金鑰都設好了，而且沒關掉。 */
+export function pushReady(env) {
+  return !!(barkKey(env) && encKey(env) && !pushOff(env));
+}
+
 function pushOff(env) {
   const v = typeof env?.PUSH_OFF === "string" ? env.PUSH_OFF.trim().toLowerCase() : "";
   return v !== "" && v !== "0" && v !== "false";
@@ -208,7 +214,10 @@ export async function sendPush(env, msg, fetchImpl = fetch) {
     const o = checkOpen(msg?.open, env);
     if (o.error) return res("invalid", o.error);
     const key = barkKey(env);
-    if (!key || pushOff(env)) return res("off", key ? "推播已關閉（PUSH_OFF）" : "還沒設定 Bark（Worker 沒有 BARK_KEY），沒有推");
+    const ek = encKey(env);
+    if (!key || !ek || pushOff(env)) {
+      return res("off", !key ? "還沒設定 Bark（Worker 沒有 BARK_KEY），沒有推" : !ek ? "還沒設定加密金鑰（BARK_ENC_KEY），為了安全一律不推明文" : "推播已關閉（PUSH_OFF）");
+    }
     const db = env.DB;
     if (!db) return res("failed", "沒有資料庫");
     await ensurePushSchema(db);
@@ -234,8 +243,7 @@ export async function sendPush(env, msg, fetchImpl = fetch) {
     const level = msg?.urgent ? "timeSensitive" : "active";
     const payload = { device_key: key, level, group };
     if (typeof msg?.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(msg.id)) payload.id = msg.id; // 同 id 會蓋掉上一則
-    const ek = encKey(env);
-    if (ek) {
+    {
       const iv = randomIv();
       // Bark 解密後整包換掉 userInfo，所以 level、icon、url 都要放在密文裡
       payload.ciphertext = await encryptPayload(ek, iv, {
@@ -243,12 +251,6 @@ export async function sendPush(env, msg, fetchImpl = fetch) {
         ...(icon ? { icon } : {}), ...(o.url ? { url: o.url } : {}),
       });
       payload.iv = iv;
-    } else {
-      payload.title = appName;
-      payload.subtitle = title;
-      if (body) payload.body = body;
-      if (icon) payload.icon = icon;
-      if (o.url) payload.url = o.url;
     }
 
     let status = "failed", detail = "";
@@ -266,7 +268,7 @@ export async function sendPush(env, msg, fetchImpl = fetch) {
       detail = "連不到 Bark 伺服器";
     }
     await db.prepare("INSERT INTO muse_push (source, fp, status, created_at) VALUES (?, ?, ?, ?)").bind(source, fp, status, now).run();
-    return status === "sent" ? res("sent", `已推到使用者的 iPhone（${ek ? "加密" : "未加密"}）`) : res("failed", detail);
+    return status === "sent" ? res("sent", "已推到使用者的 iPhone（加密）") : res("failed", detail);
   } catch (e) {
     return res("failed", "推播時發生錯誤");
   }
@@ -359,7 +361,7 @@ export function taipeiHour(ms) {
  */
 export async function notifyInbox(env, caller, fetchImpl = fetch) {
   const db = env?.DB;
-  if (!db || !barkKey(env)) return null;
+  if (!db || !pushReady(env)) return null;
   const rows = (await db.prepare("SELECT title FROM muse_inbox WHERE acked_at IS NULL ORDER BY created_at DESC LIMIT 4").all()).results || [];
   const total = (await db.prepare("SELECT COUNT(*) AS n FROM muse_inbox WHERE acked_at IS NULL").first())?.n ?? 0;
   if (!total) return null;
@@ -376,7 +378,7 @@ export async function notifyInbox(env, caller, fetchImpl = fetch) {
 
 /** 功能 2：AI 要看某篇筆記、App 還沒上傳時，推「Claude 想看《…》」。 */
 export async function notifyNoteRequest(env, caller, title, fetchImpl = fetch) {
-  if (!barkKey(env)) return null;
+  if (!pushReady(env)) return null;
   return sendPush(env, {
     source: "lazytodo",
     app: "lazytodo",
@@ -394,7 +396,7 @@ export const STALE_HOURS = 2;
  */
 export async function remindStaleInbox(env, now = Date.now(), fetchImpl = fetch) {
   const db = env?.DB;
-  if (!db || !barkKey(env)) return null;
+  if (!db || !pushReady(env)) return null;
   const h = taipeiHour(now);
   if (h < 8) return null;
   const marker = Number((await db.prepare("SELECT value FROM muse_config WHERE key = 'push_stale_upto'").first())?.value || 0);
