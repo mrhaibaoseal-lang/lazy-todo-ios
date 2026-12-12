@@ -15,6 +15,7 @@ struct LazyTodoApp: App {
         TodoOps.seedListsIfNeeded(Persistence.shared.mainContext)
         PromptDefaults.seedIfNeeded(Persistence.shared.mainContext)
         NoteTrash.purgeExpired(in: Persistence.shared.mainContext)
+        OrphanRecovery.runOnce(Persistence.shared.mainContext)
     }
 
     var body: some Scene {
