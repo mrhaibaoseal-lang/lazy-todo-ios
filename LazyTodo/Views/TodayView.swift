@@ -688,7 +688,9 @@ struct TodayView: View {
     }
 
     @ViewBuilder private var projectDaySection: some View {
-        let ms = dayMilestones(selectedDay)
+        // 今天到期、已在最上方「逾期未完成」區塊的里程碑，這裡不再重複列
+        let shown = Set(overdueMilestones.map(\.id))
+        let ms = dayMilestones(selectedDay).filter { !shown.contains($0.id) }
         let dls = dayDeadlines(selectedDay)
         if !ms.isEmpty || !dls.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
