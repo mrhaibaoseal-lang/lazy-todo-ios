@@ -8,6 +8,8 @@ struct LazyTodoApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
+        // 一定要在第一次碰資料庫（Persistence.shared）之前：先把資料庫原檔複製出來救資料
+        RescueCopy.run()
         DrawerDefaults.seedIfNeeded(Persistence.shared.mainContext)
         DrawerDefaults.migrateIcons(Persistence.shared.mainContext)
         TodoOps.seedListsIfNeeded(Persistence.shared.mainContext)
