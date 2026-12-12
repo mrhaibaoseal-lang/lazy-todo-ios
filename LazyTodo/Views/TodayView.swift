@@ -36,6 +36,7 @@ struct TodayView: View {
     @State private var foregroundBusy = false
     @State private var aiPaste: HandoffRecord?
     @State private var pasteBack: PasteBackItem?
+    @State private var overdueExpanded = false
     @EnvironmentObject private var router: AppRouter
     @ObservedObject private var muse = MuseSync.shared
 
@@ -79,6 +80,7 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     header
                         .id(Self.topID)
+                    overdueSection
                     ClassActiveBanner { ClassRecorder.shared.open() }
                     if museHasPending { MuseConfirmCard() }
                     if museHasRecent { MuseRecentCard() }
@@ -687,7 +689,9 @@ struct TodayView: View {
     }
 
     @ViewBuilder private var projectDaySection: some View {
-        let ms = dayMilestones(selectedDay)
+        // 今天到期、已在最上方「逾期未完成」區塊的里程碑，這裡不再重複列
+        let shown = Set(overdueMilestones.map(\.id))
+        let ms = dayMilestones(selectedDay).filter { !shown.contains($0.id) }
         let dls = dayDeadlines(selectedDay)
         if !ms.isEmpty || !dls.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
@@ -724,6 +728,91 @@ struct TodayView: View {
                 }
             }
         }
+    }
+
+    // MARK: - 逾期未完成（只算開了逾期提醒的專案）
+
+    private var overdueMilestones: [Milestone] {
+        let now = Date()
+        return projects.flatMap { $0.dueMilestones(now: now) }
+    }
+
+    @ViewBuilder private var overdueSection: some View {
+        let ms = overdueMilestones
+        let v = OverdueList.visible(ms, expanded: overdueExpanded)
+        if !ms.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("逾期未完成").font(.title3.weight(.bold)).foregroundStyle(.white)
+                    Text("\(ms.count)")
+                        .font(.caption.weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(Color.red, in: Capsule())
+                }
+                ForEach(v.shown) { m in overdueRow(m) }
+                if OverdueList.canCollapse(ms) {
+                    Button {
+                        withAnimation { overdueExpanded.toggle() }
+                    } label: {
+                        Label(overdueExpanded ? "收起" : "還有 \(v.hidden) 個",
+                              systemImage: overdueExpanded ? "chevron.up" : "chevron.down")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.8))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .animation(.default, value: v.shown.map(\.id))
+        }
+    }
+
+    private func overdueRow(_ m: Milestone) -> some View {
+        let days = m.overdueDays() ?? 0
+        return HStack(spacing: 12) {
+            NavigationLink {
+                if let p = m.project { ProjectDetailView(project: p) }
+            } label: {
+                HStack(spacing: 12) {
+                    IconView(ref: m.icon, size: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(m.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text(m.project?.name ?? "").foregroundStyle(Theme.secondary).lineLimit(1)
+                            Text(days > 0 ? "逾期 \(days) 天" : "今天到期")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(days > 0 ? Color.red : Color.orange)
+                        }
+                        .font(.caption)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button { completeMilestone(m) } label: {
+                Text("完成")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Theme.accent, in: Capsule())
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(14)
+        .background(days > 0 ? Color.red.opacity(0.18) : Color.orange.opacity(0.18),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func completeMilestone(_ m: Milestone) {
+        guard !m.isGone else { return }
+        m.done = true
+        m.doneAt = Date()
+        try? context.save()
+        WidgetSync.refresh(context)
+        Task { await ReviewScheduler.reschedule(context) }
     }
 
     @ViewBuilder private var activeProjectsRow: some View {

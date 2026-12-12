@@ -251,6 +251,7 @@ struct ProjectDetailView: View {
 
     private func milestoneRow(_ m: Milestone, isNext: Bool) -> some View {
         let isToday = Calendar.current.isDateInToday(m.date) && !m.done
+        let overdue = overdueDays(m)
         let linked = m.noteID.flatMap { id in project.notes.first { !$0.isGone && $0.id == id } }
         return HStack(alignment: .top, spacing: 10) {
             Button {
@@ -264,7 +265,7 @@ struct ProjectDetailView: View {
             } label: {
                 Image(systemName: m.done ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(m.done ? Theme.accent : (isToday ? Color.orange : Theme.tertiary))
+                    .foregroundStyle(m.done ? Theme.accent : (overdue != nil ? Color.red : (isToday ? Color.orange : Theme.tertiary)))
             }
             .buttonStyle(.plain)
 
@@ -291,8 +292,14 @@ struct ProjectDetailView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(isToday ? Color.orange.opacity(0.18) : Color.clear)
+        .background(overdue != nil ? Color.red.opacity(0.18) : (isToday ? Color.orange.opacity(0.18) : Color.clear))
         .opacity(m.done ? 0.5 : 1)
+    }
+
+    /// 逾期天數（只在逾期提醒開著、已過期未完成時才有；今天到期不算逾期）。
+    private func overdueDays(_ m: Milestone) -> Int? {
+        guard project.overdueAlert, let d = m.overdueDays(), d > 0 else { return nil }
+        return d
     }
 
     @ViewBuilder private func titleBlock(_ m: Milestone) -> some View {
@@ -309,7 +316,10 @@ struct ProjectDetailView: View {
                 }
                 Text(DateText.md(m.date) + (m.hasTime ? " " + DateText.time(m.date) : ""))
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Calendar.current.isDateInToday(m.date) && !m.done ? Color.orange : Theme.secondary)
+                    .foregroundStyle(overdueDays(m) != nil ? Color.red : (Calendar.current.isDateInToday(m.date) && !m.done ? Color.orange : Theme.secondary))
+            }
+            if let d = overdueDays(m) {
+                Text("逾期 \(d) 天").font(.caption.weight(.bold)).foregroundStyle(.red)
             }
             if let sub {
                 Label("專案 \(sub.doneCount)/\(sub.liveMilestones.count)・點開", systemImage: "folder.fill")

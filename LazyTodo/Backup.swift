@@ -93,6 +93,7 @@ struct ProjectDTO: Codable {
     var sourceMilestoneID: UUID?; var sourceBlockID: UUID?; var createdAt: Date
     var milestones: [MilestoneDTO]
     var budget: Int? = nil; var members: [String]? = nil
+    var overdueMuted: Bool? = nil
 }
 
 struct ExpenseDTO: Codable {
@@ -169,7 +170,7 @@ enum Backup {
                                         done: m.done, doneAt: m.doneAt, icon: m.icon, templateID: m.templateID, noteID: m.noteID,
                                         remindEve: m.remindEve, remindDay: m.remindDay, projectID: m.projectID, createdAt: m.createdAt)
                        },
-                       budget: p.budget, members: p.members)
+                       budget: p.budget, members: p.members, overdueMuted: p.overdueMuted ? true : nil)
         }
         b.expenses = ((try? ctx.fetch(FetchDescriptor<Expense>())) ?? []).map {
             ExpenseDTO(id: $0.id, amount: $0.amount, title: $0.title, categoryKey: $0.categoryKey, date: $0.date, projectID: $0.projectID,
@@ -249,6 +250,7 @@ enum Backup {
             x.courseID = p.courseID; x.finished = p.finished; x.syncCalendar = p.syncCalendar
             x.sourceMilestoneID = p.sourceMilestoneID; x.sourceBlockID = p.sourceBlockID; x.createdAt = p.createdAt
             x.budget = p.budget; x.members = p.members ?? []
+            x.overdueMuted = p.overdueMuted ?? false
             ctx.insert(x)
             for m in p.milestones {
                 let y = Milestone(title: m.title, date: m.date)
