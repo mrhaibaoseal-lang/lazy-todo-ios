@@ -4,7 +4,7 @@ import SwiftData
 import UniformTypeIdentifiers
 import PDFKit
 
-/// 分享選單：IG、Threads、網頁、文字、截圖／照片「分享 → 懶人待辦」。
+/// 分享選單：IG、Threads、網頁、文字、截圖／照片「分享 → 金魚腦」。
 @objc(ShareViewController)
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
@@ -213,7 +213,7 @@ struct ShareView: View {
                 .padding(18)
             }
             .background(Color(red: 0.03, green: 0.03, blue: 0.04).ignoresSafeArea())
-            .navigationTitle("存進懶人待辦")
+            .navigationTitle("存進金魚腦")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -263,7 +263,7 @@ struct ShareView: View {
                 Toggle(isOn: $model.asReceipt) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("這是收據／付款截圖").font(.subheadline.weight(.semibold))
-                        Text("記成一筆花費：打開懶人待辦時讀金額、店家，給你確認").font(.caption).foregroundStyle(.secondary)
+                        Text("記成一筆花費：打開金魚腦時讀金額、店家，給你確認").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .tint(.orange)
@@ -274,7 +274,7 @@ struct ShareView: View {
             }
             if let u = model.url, model.pdfData == nil,
                let host = u.host, host.contains("drive.google.com") || host.contains("docs.google.com") {
-                Text("這是雲端連結，只會存連結、不會把 PDF 存進來。要存成可看的 PDF：在 Drive 點檔案的「⋯ → 開啟方式」選懶人待辦，或先下載到「檔案」，再從 App 內「＋ → 匯入 PDF」。")
+                Text("這是雲端連結，只會存連結、不會把 PDF 存進來。要存成可看的 PDF：在 Drive 點檔案的「⋯ → 開啟方式」選金魚腦，或先下載到「檔案」，再從 App 內「＋ → 匯入 PDF」。")
                     .font(.caption).foregroundStyle(.orange)
             }
             if let u = model.url {

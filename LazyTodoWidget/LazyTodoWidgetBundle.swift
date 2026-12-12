@@ -240,6 +240,6 @@ struct QuickAddControl: ControlWidget {
             }
         }
         .displayName("記一筆")
-        .description("打開懶人待辦的輸入框")
+        .description("打開金魚腦的輸入框")
     }
 }

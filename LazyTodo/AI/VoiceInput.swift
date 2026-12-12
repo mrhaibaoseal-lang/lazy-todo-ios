@@ -23,7 +23,7 @@ final class VoiceRecorder: ObservableObject {
         isRecording = true
         startTask = Task {
             guard await Self.askPermissions() else {
-                error = "要在「設定 → 懶人待辦」打開麥克風和語音辨識"
+                error = "要在「設定 → 金魚腦」打開麥克風和語音辨識"
                 isRecording = false
                 return
             }

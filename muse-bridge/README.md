@@ -67,8 +67,8 @@ Muse ──(MCP 自訂連接器)──▶ Worker /mcp ──▶ D1 收件匣
 
 | 代號 | 跳到 |
 |---|---|
-| `i` | `lazytodo://inbox`：懶人待辦今日頁最上面的「待確認／剛匯入」，並立刻同步收件匣 |
-| `t` | `lazytodo://today`：懶人待辦今日頁 |
+| `i` | `lazytodo://inbox`：金魚腦今日頁最上面的「待確認／剛匯入」，並立刻同步收件匣 |
+| `t` | `lazytodo://today`：金魚腦今日頁 |
 | `f` | `feather://`：Feather |
 | `s` | `shiftpay://pending`：打工薪水帳待確認 |
 | `b` | `imbrokeaf://pending`：ImbrokeAF 待確認 |
@@ -78,9 +78,9 @@ Cloudflare → Workers & Pages → `lazytodo-muse` → 設定（Settings）→ �
 
 ### 規則
 - 只認上面五個代號，其他（包括密語不對）一律 404；不需要 token、不帶資料、不讀寫資料庫，網址後面多帶的參數全部不理。
-- 對應的 App 要已經登記這個連結開頭才跳得過去（懶人待辦從 PR #32 起有 `lazytodo://inbox`）。
+- 對應的 App 要已經登記這個連結開頭才跳得過去（金魚腦從 PR #32 起有 `lazytodo://inbox`）。
 - 連結只負責打開 App：已處理過的不會重複套用，刪除、大量修改照樣要你在 App 裡按確認。
-- `lazytodo_add`／`lazytodo_change` 寫入成功時，工具回覆最後會自動附上 `[打開懶人待辦](網址/o/<密語>/i)`，AI 會轉給你，不用另外設定。
+- `lazytodo_add`／`lazytodo_change` 寫入成功時，工具回覆最後會自動附上 `[打開金魚腦](網址/o/<密語>/i)`，AI 會轉給你，不用另外設定。
 - 其他 App（打工薪水帳 `s`、記帳 `b`、Feather `f`）：AI 用 `lazytodo_open_link` 拿網址。密語不用告訴任何人、不要貼在聊天裡。
 
 ## 接到 App

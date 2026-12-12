@@ -4,7 +4,7 @@ import SwiftData
 /// 「記一筆」：可以放進捷徑、動作按鈕、Siri，說一句話就收進來（自動猜抽屜、抓日期）。
 struct QuickNoteIntent: AppIntent {
     static var title: LocalizedStringResource = "記一筆"
-    static var description = IntentDescription("把一句話收進懶人待辦，會自動猜抽屜、抓日期。")
+    static var description = IntentDescription("把一句話收進金魚腦，會自動猜抽屜、抓日期。")
 
     @Parameter(title: "內容", requestValueDialog: IntentDialog("要記什麼？"))
     var text: String
@@ -28,7 +28,7 @@ struct QuickNoteIntent: AppIntent {
 /// 「上課」：打開課堂模式（選課 → 開始錄音）。可以綁動作按鈕。
 struct StartClassIntent: AppIntent {
     static var title: LocalizedStringResource = "上課"
-    static var description = IntentDescription("打開懶人待辦的課堂模式：背景錄音、拍簡報、標重點。")
+    static var description = IntentDescription("打開金魚腦的課堂模式：背景錄音、拍簡報、標重點。")
     static var openAppWhenRun = true
 
     @MainActor

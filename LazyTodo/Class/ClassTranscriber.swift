@@ -121,7 +121,7 @@ enum TranscribeError: LocalizedError {
     case permission, unsupported
     var errorDescription: String? {
         switch self {
-        case .permission: return "要在「設定 → 懶人待辦」打開語音辨識"
+        case .permission: return "要在「設定 → 金魚腦」打開語音辨識"
         case .unsupported: return "這支手機不支援繁體中文的本機轉文字（不會上傳錄音，所以沒有轉）"
         }
     }

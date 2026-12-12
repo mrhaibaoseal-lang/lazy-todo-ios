@@ -7,8 +7,8 @@
 
 export const OPEN_TARGETS = {
   f: { url: "feather://", name: "Feather" },
-  i: { url: "lazytodo://inbox", name: "懶人待辦" },
-  t: { url: "lazytodo://today", name: "懶人待辦" },
+  i: { url: "lazytodo://inbox", name: "金魚腦" },
+  t: { url: "lazytodo://today", name: "金魚腦" },
   s: { url: "shiftpay://pending", name: "打工薪水帳" },
   b: { url: "imbrokeaf://pending", name: "ImbrokeAF" },
 };

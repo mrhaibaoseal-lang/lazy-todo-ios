@@ -101,6 +101,6 @@ struct ClassControl: ControlWidget {
             }
         }
         .displayName("上課")
-        .description("打開懶人待辦的課堂模式（背景錄音）")
+        .description("打開金魚腦的課堂模式（背景錄音）")
     }
 }

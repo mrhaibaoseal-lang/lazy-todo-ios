@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs><linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".5" stop-color="#fff" stop-opacity=".25"/><stop offset="1" stop-color="#fff" stop-opacity=".7"/></linearGradient>
+<clipPath id="fc"><path d="M800 500 C765 420 705 382 645 374 C615 322 545 300 465 314 C495 335 502 356 498 380 C455 398 422 428 395 465 C340 385 260 335 185 330 C225 400 255 455 300 505 C255 555 225 610 185 680 C260 675 340 625 395 545 C470 650 720 640 800 500 Z"/></clipPath><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#262D55"/><stop offset="1" stop-color="#06070F"/></linearGradient><radialGradient id="top" cx=".5" cy="0" r=".8"><stop offset="0" stop-color="#8FA6FF" stop-opacity=".25"/><stop offset="1" stop-color="#8FA6FF" stop-opacity="0"/></radialGradient><linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".55" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".24"/></linearGradient></defs>
+<rect width="1024" height="1024" fill="url(#bg)"/><rect width="1024" height="1024" fill="url(#top)"/><g transform="translate(512 512) scale(1.2) translate(-492 -505)">
+  <path d="M800 500 C765 420 705 382 645 374 C615 322 545 300 465 314 C495 335 502 356 498 380 C455 398 422 428 395 465 C340 385 260 335 185 330 C225 400 255 455 300 505 C255 555 225 610 185 680 C260 675 340 625 395 545 C470 650 720 640 800 500 Z" fill="url(#glass)"/>
+  <g clip-path="url(#fc)"><ellipse cx="520" cy="390" rx="300" ry="70" fill="#fff" opacity=".22"/></g>
+  <path d="M800 500 C765 420 705 382 645 374 C615 322 545 300 465 314 C495 335 502 356 498 380 C455 398 422 428 395 465 C340 385 260 335 185 330 C225 400 255 455 300 505 C255 555 225 610 185 680 C260 675 340 625 395 545 C470 650 720 640 800 500 Z" fill="none" stroke="url(#edge)" stroke-width="6" stroke-linejoin="round"/>
+  <circle cx="700" cy="470" r="16" fill="#fff"/>
+</g>
+</svg>

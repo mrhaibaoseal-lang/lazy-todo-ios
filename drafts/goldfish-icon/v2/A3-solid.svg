@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF9A4A"/><stop offset="1" stop-color="#E8402A"/></linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <mask id="m"><rect width="1024" height="1024" fill="#000"/><g transform="translate(512 512) scale(1.2) translate(-492 -505)"><path d="M800 500 C765 420 705 382 645 374 C615 322 545 300 465 314 C495 335 502 356 498 380 C455 398 422 428 395 465 C340 385 260 335 185 330 C225 400 255 455 300 505 C255 555 225 610 185 680 C260 675 340 625 395 545 C470 650 720 640 800 500 Z" fill="#fff"/>
+      <circle cx="700" cy="470" r="24" fill="#000"/>
+      <path d="M470 505 L525 557 L620 457" fill="none" stroke="#000" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/></g></mask>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#sheen)"/>
+  <rect width="1024" height="1024" fill="#FFF8F0" mask="url(#m)"/>
+</svg>

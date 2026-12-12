@@ -46,11 +46,11 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
         do {
             let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
             guard granted else {
-                return "❌ 沒有通知權限，請到「設定 > 通知 > 懶人待辦」打開"
+                return "❌ 沒有通知權限，請到「設定 > 通知 > 金魚腦」打開"
             }
 
             let content = UNMutableNotificationContent()
-            content.title = "懶人待辦 測試提醒"
+            content.title = "金魚腦 測試提醒"
             content.body = "長按這則通知，試試下面的兩個按鈕"
             content.sound = .default
             content.categoryIdentifier = Self.categoryID
