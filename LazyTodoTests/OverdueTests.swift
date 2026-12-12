@@ -35,8 +35,9 @@ extension OverdueTests {
         ms.append(Milestone(title: "今A", date: day(0, hour: 9)))
         ms.append(Milestone(title: "今B", date: day(0, hour: 15)))
         let c = OverdueList.visible(ms.shuffled(), expanded: false, now: now)
-        XCTAssertEqual(c.shown.map(\.title), ["逾8", "逾7", "逾6", "今A", "今B"])
-        XCTAssertEqual(c.hidden, 5)
+        XCTAssertEqual(c.shown.map(\.title), ["今A", "今B", "逾8"])
+        XCTAssertEqual(c.hidden, 7)
+        XCTAssertTrue(OverdueList.canCollapse(ms, now: now))
         let e = OverdueList.visible(ms, expanded: true, now: now)
         XCTAssertEqual(e.shown.count, 10)
         XCTAssertEqual(e.hidden, 0)
@@ -46,7 +47,17 @@ extension OverdueTests {
         let now = day(0, hour: 8)
         let ms = [Milestone(title: "a", date: day(-1)), Milestone(title: "b", date: day(0))]
         let c = OverdueList.visible(ms, expanded: false, now: now)
-        XCTAssertEqual(c.shown.count, 2)
+        XCTAssertEqual(c.shown.map(\.title), ["b", "a"])
         XCTAssertEqual(c.hidden, 0)
+        XCTAssertFalse(OverdueList.canCollapse(ms, now: now))
+    }
+
+    func testManyDueTodayAllShownOverdueHidden() {
+        let now = day(0, hour: 8)
+        var ms = (1...4).map { Milestone(title: "今\($0)", date: day(0, hour: 9 + $0)) }
+        ms.append(Milestone(title: "逾", date: day(-2)))
+        let c = OverdueList.visible(ms, expanded: false, now: now)
+        XCTAssertEqual(c.shown.count, 4)
+        XCTAssertEqual(c.hidden, 1)
     }
 }

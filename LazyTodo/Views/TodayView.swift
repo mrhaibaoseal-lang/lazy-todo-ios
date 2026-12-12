@@ -750,11 +750,11 @@ struct TodayView: View {
                         .background(Color.red, in: Capsule())
                 }
                 ForEach(v.shown) { m in overdueRow(m) }
-                if ms.filter({ ($0.overdueDays() ?? 0) > 0 }).count > OverdueList.collapsedLimit {
+                if OverdueList.canCollapse(ms) {
                     Button {
                         withAnimation { overdueExpanded.toggle() }
                     } label: {
-                        Label(overdueExpanded ? "收起" : "還有 \(v.hidden) 個逾期",
+                        Label(overdueExpanded ? "收起" : "還有 \(v.hidden) 個",
                               systemImage: overdueExpanded ? "chevron.up" : "chevron.down")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.8))
