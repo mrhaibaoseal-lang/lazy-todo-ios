@@ -150,9 +150,12 @@ test("新版本：第一次只記下不推，之後新的才推", async () => {
   assert.equal(sent[0].body.body, "加 Bark 推播");
   assert.equal(sent[0].body.url, "feather://");
   assert.equal((await notifyReleases(env, v2)).pushed, 0);
-  // 學到的圖示之後金魚腦的通知也用
+  // 學到的圖示給不在 PUSH_APPS 的 App 用（用名字對）；內建 App 用內建圖示
+  await notifyReleases(env, [{ repo: "ufc", tag: "u1", name: "UFC FightCard", icon: "https://github.com/mrhaibaoseal-lang/ufc/releases/download/u1/feather-icon.png" }]);
+  await new PushHub({}, env).notify({ app: "ufc", name: "UFC FightCard", title: "今晚主賽" });
+  assert.equal(sent.at(-1).body.icon, "https://github.com/mrhaibaoseal-lang/ufc/releases/download/u1/feather-icon.png");
   await sendPush(env, { source: "ai", app: "lazytodo", title: "測試" });
-  assert.equal(sent.at(-1).body.icon, icon);
+  assert.match(sent.at(-1).body.icon, /muse-bridge\/icons\/lazytodo\.png$/);
   // 別人網站的圖示不收
   await notifyReleases(env, [{ repo: "x", tag: "t1", name: "壞", icon: "https://evil.example/i.png" }]);
   assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM muse_push_icon WHERE name = '壞'").get().n, 0);
@@ -163,6 +166,7 @@ test("PushHub：其他 App 用自己的名字推，不能冒用金魚腦或 AI",
   const r = await hub.notify({ app: "imbroke", title: "本月超支 300 元", open: "imbrokeaf://pending" });
   assert.equal(r.status, "sent");
   assert.equal(sent[0].body.group, "ImbrokeAF");
+  assert.match(sent[0].body.icon, /icons\/imbroke\.png$/);
   assert.equal(sent[0].body.title, "ImbrokeAF");
   assert.equal(sent[0].body.subtitle, "本月超支 300 元");
   await hub.notify({ app: "ufc", name: "UFC 賽程", title: "今晚主賽" });
@@ -195,12 +199,17 @@ test("lazytodo_push 工具", async () => {
   assert.equal(JSON.parse(r.result.content[0].text).status, "sent");
   assert.equal(sent[0].body.url, "lazytodo://todos");
   assert.equal(sent[0].body.title, "金魚腦");
-  assert.equal(sent[0].body.icon, "https://raw.githubusercontent.com/mrhaibaoseal-lang/lazy-todo-ios/main/Assets/AppIcon-1024.png");
+  assert.equal(sent[0].body.icon, "https://raw.githubusercontent.com/mrhaibaoseal-lang/lazy-todo-ios/main/muse-bridge/icons/lazytodo.png");
   // 薪水帳待確認：名字跟著 open
   await rpc(t, "lazytodo_push", { title: "新班表等你確認", open: "s" });
   assert.equal(sent.at(-1).body.title, "打工薪水帳");
   assert.equal(sent.at(-1).body.group, "打工薪水帳");
   assert.equal(sent.at(-1).body.url, "shiftpay://pending");
+  assert.match(sent.at(-1).body.icon, /icons\/shiftpay\.png$/);
+  for (const [open, k] of [["b", "imbroke"], ["f", "feather"]]) {
+    await rpc(t, "lazytodo_push", { title: `圖示 ${k}`, open });
+    assert.match(sent.at(-1).body.icon, new RegExp(`icons/${k}\\.png$`));
+  }
   const bad = await rpc(t, "lazytodo_push", { title: "x", open: "https://phish.example" });
   assert.ok(bad.result.isError);
 });

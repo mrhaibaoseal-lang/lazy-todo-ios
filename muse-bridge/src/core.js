@@ -24,7 +24,7 @@ import { handleOpen, openURL, OPEN_TARGETS } from "./open.js";
 import { NOTE_SCHEMA, NOTE_TOOLS, callNoteTool, handleNoteApi, handleFile, sharedNotes } from "./notes.js";
 import { sendPush, notifyInbox, pushReady, PUSH_LIMITS, PUSH_APPS, appForOpen } from "./push.js";
 
-export const VERSION = "1.4.0";
+export const VERSION = "1.4.1";
 export const LIMITS = {
   title: 200,
   body: 20000,
