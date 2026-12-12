@@ -208,7 +208,8 @@ enum MuseNoteExport {
     static let maxImages = 40
     static let maxTotalBytes = 28 * 1024 * 1024
     static let maxPixel: CGFloat = 1568
-    static let pdfPages = 10
+    /// PDF 最多畫幾頁成圖（Worker 一篇最多 40 張圖；照片等其他圖也算在內，放不下的會在文字裡說明）
+    static let pdfPages = 40
 
     @MainActor
     static func build(_ note: Note, context: ModelContext) async -> Result {
@@ -347,7 +348,7 @@ enum MuseNoteExport {
                 let n = add(Writer.jpeg(img), mime: "image/jpeg", caption: "PDF 第 \(i + 1) 頁")
                 line("[圖 \(n.map(String.init) ?? "—")] PDF 第 \(i + 1) 頁")
             }
-            if doc.pageCount > count { line("（PDF 共 \(doc.pageCount) 頁，只附前 \(count) 頁的圖）") }
+            if doc.pageCount > count { line("（PDF 共 \(doc.pageCount) 頁，只附前 \(count) 頁的圖；後面的頁只有上面的 PDF 文字）") }
         }
 
         mutating func blocks(_ bs: [Block], depth: Int) async {
