@@ -319,7 +319,7 @@ enum MuseNoteExport {
                 return
             }
             var text = ocr
-            if text.isEmpty { text = await PhotoStore.recognize(img) }
+            if text.isEmpty { text = await OCR.recognize(img) }
             let n = add(img.jpegData(compressionQuality: 0.8), mime: "image/jpeg", caption: caption)
             line("[圖 \(n.map(String.init) ?? "—")]" + (caption.isEmpty ? "" : " \(caption)"))
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -504,8 +504,9 @@ struct MuseNoteShareSection: View {
 
 
 /// iOS 背景刷新（時間由系統決定、不保證會跑）：看看有沒有 AI 要看的筆記。
+@MainActor
 enum MuseBackground {
-    static let id = "com.mrhai.lazytodo.muse.refresh"
+    nonisolated static let id = "com.mrhai.lazytodo.muse.refresh"
 
     static func schedule() {
         guard MuseSync.shared.isConnected else { return }
