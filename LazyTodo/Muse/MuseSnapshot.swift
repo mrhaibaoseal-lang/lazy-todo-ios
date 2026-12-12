@@ -29,6 +29,8 @@ struct MuseSnapshot: Codable {
         var truncated: Bool = false
         /// 有圖片、分鏡等 Markdown 表達不出來的東西
         var rich: Bool = false
+        /// 裡面有什麼（例：「分鏡 12 格、照片 3 張」）；要看全部用 lazytodo_read_note
+        var blocks: String? = nil
     }
     /// 還在等使用者按確認的 AI 修改（讓 AI 知道不要重送）
     struct ConfirmRow: Codable {
@@ -196,7 +198,8 @@ struct MuseSnapshot: Codable {
                          pinned: n.pinned ? true : nil,
                          due: n.dueDate.map { MuseDate.format($0, hasTime: false) },
                          truncated: n.museTruncated,
-                         rich: n.museRich)
+                         rich: n.museRich,
+                         blocks: n.museRich ? n.museBlockSummary : nil)
         }
         let projectRows: [ProjectInfo] = projects.map { p in
                 ProjectInfo(id: p.id.uuidString,
@@ -268,5 +271,34 @@ struct MuseSnapshot: Codable {
                     subtasks: subs.isEmpty ? nil : subs,
                     project: projectName(t.projectID),
                     doneAt: t.doneAt.map { MuseDate.format($0, hasTime: true) })
+    }
+}
+
+extension Note {
+    /// 快照用的內容摘要：「照片 3 張、分鏡 12 格、機位圖 1 張、PDF 8 頁」。
+    var museBlockSummary: String? {
+        var photos = photoFileNames.count, frames = 0, plans = 0, tables = 0, audio = 0, refs = 0
+        func walk(_ bs: [Block]) {
+            for b in bs {
+                if b.photo != nil { photos += 1 }
+                if b.type == .storyboard { frames += (b.frames ?? []).count }
+                if b.type == .cameraPlan { plans += 1 }
+                if b.type == .table { tables += 1 }
+                if b.type == .audio { audio += 1 }
+                if b.type == .noteRef { refs += 1 }
+                walk(b.children)
+            }
+        }
+        if hasBlocks { walk(blocks) }
+        var parts: [String] = []
+        if kindRaw == "pdf" { parts.append("PDF \(pdfPages) 頁") }
+        if photos > 0 { parts.append("照片 \(photos) 張") }
+        if frames > 0 { parts.append("分鏡 \(frames) 格") }
+        if plans > 0 { parts.append("機位圖 \(plans) 張") }
+        if tables > 0 { parts.append("表格 \(tables) 個") }
+        if audio > 0 { parts.append("錄音 \(audio) 段") }
+        if refs > 0 { parts.append("引用筆記 \(refs) 則") }
+        if isScript { parts.append("劇本") }
+        return parts.isEmpty ? nil : parts.joined(separator: "、")
     }
 }
