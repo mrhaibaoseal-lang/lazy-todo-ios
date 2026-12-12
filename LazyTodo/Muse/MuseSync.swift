@@ -145,6 +145,8 @@ final class MuseSync: ObservableObject {
         do {
             let imported = try await pullInbox(context: context)
             try await uploadSnapshot(context: context)
+            // AI 要看的整篇筆記（lazytodo_read_note）：失敗不影響收件匣
+            await MuseNoteShare.shared.process(context: context)
             let now = Date()
             lastSync = now
             defaults.set(now, forKey: Key.lastSync)
@@ -221,7 +223,18 @@ final class MuseSync: ObservableObject {
             let bg = UIApplication.shared.beginBackgroundTask(withName: "muse.snapshot")
             defer { UIApplication.shared.endBackgroundTask(bg) }
             try? await self.uploadSnapshot(context: context)
+            await MuseNoteShare.shared.process(context: context)
         }
+        MuseBackground.schedule()
+    }
+
+    /// 背景刷新（iOS 決定什麼時候跑，不保證）：只看有沒有 AI 要看的筆記、順便更新快照。
+    func backgroundRefresh() async {
+        guard isConnected else { return }
+        let context = Persistence.shared.mainContext
+        try? await uploadSnapshot(context: context)
+        await MuseNoteShare.shared.process(context: context)
+        MuseBackground.schedule()
     }
 
     private func uploadSnapshot(context: ModelContext) async throws {
@@ -282,16 +295,17 @@ final class MuseSync: ObservableObject {
 
     struct HTTPError: Error { let status: Int }
 
-    private func request(_ method: String, _ path: String, body: Data? = nil, base: String? = nil, token: String? = nil) async throws -> Data {
+    func request(_ method: String, _ path: String, body: Data? = nil, base: String? = nil, token: String? = nil,
+                 contentType: String = "application/json", timeout: TimeInterval = 20) async throws -> Data {
         guard let b = base ?? (baseURL.isEmpty ? nil : baseURL),
               let t = token ?? MuseKeychain.read(),
               let url = URL(string: b + path) else { throw HTTPError(status: 0) }
-        var req = URLRequest(url: url, timeoutInterval: 20)
+        var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = method
         req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
         if let body {
             req.httpBody = body
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
         let (data, resp) = try await URLSession.shared.data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0

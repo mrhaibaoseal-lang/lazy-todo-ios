@@ -9,3 +9,12 @@ compatibility_date = "2025-06-01"
 binding = "DB"
 database_name = "lazytodo"
 database_id = "98ad0b22-5621-4a15-bfdc-5be97a886141"
+
+# 按需看整篇筆記（1.3.0）：App 上傳的圖片放這裡的 ondemand/，7 天後刪
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "lazytodo-files"
+
+# 每天台灣時間 03:17 清掉過期的按需筆記內容
+[triggers]
+crons = ["17 19 * * *"]

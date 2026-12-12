@@ -39,6 +39,7 @@ struct TodayView: View {
     @State private var overdueExpanded = false
     @EnvironmentObject private var router: AppRouter
     @ObservedObject private var muse = MuseSync.shared
+    @ObservedObject private var noteShare = MuseNoteShare.shared
 
     /// 讀 activityTick 讓 Muse 有新動作、復原、收起時重畫。
     private var museHasRecent: Bool {
@@ -82,6 +83,7 @@ struct TodayView: View {
                         .id(Self.topID)
                     overdueSection
                     ClassActiveBanner { ClassRecorder.shared.open() }
+                    if MuseNoteShareCard.visible(noteShare) { MuseNoteShareCard() }
                     if museHasPending { MuseConfirmCard() }
                     if museHasRecent { MuseRecentCard() }
                     if let w = Persistence.warning {

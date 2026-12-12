@@ -192,6 +192,8 @@ struct MuseSettingsView: View {
 
             claudeSection
 
+            MuseNoteShareSection()
+
             Section {
                 Button("中斷連接", role: .destructive) { confirmDisconnect = true }
             }

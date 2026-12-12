@@ -19,3 +19,22 @@ export function fakeD1() {
   });
   return { prepare: (sql) => stmt(sql), raw: db };
 }
+
+// 模擬 R2（只做 Worker 用到的 put/get/head/list/delete）。
+export function fakeR2() {
+  const m = new Map();
+  return {
+    map: m,
+    async put(key, buf, opts = {}) { m.set(key, { buf: new Uint8Array(buf), type: opts.httpMetadata?.contentType, uploaded: new Date() }); },
+    async get(key) {
+      const o = m.get(key);
+      if (!o) return null;
+      return { arrayBuffer: async () => o.buf.buffer.slice(o.buf.byteOffset, o.buf.byteOffset + o.buf.byteLength), body: o.buf, size: o.buf.byteLength };
+    },
+    async head(key) { const o = m.get(key); return o ? { size: o.buf.byteLength } : null; },
+    async list({ prefix = "" } = {}) {
+      return { objects: [...m.entries()].filter(([k]) => k.startsWith(prefix)).map(([key, o]) => ({ key, size: o.buf.byteLength, uploaded: o.uploaded })), truncated: false };
+    },
+    async delete(keys) { for (const k of [].concat(keys)) m.delete(k); },
+  };
+}
