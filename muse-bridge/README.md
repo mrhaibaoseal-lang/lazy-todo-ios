@@ -33,6 +33,7 @@ Muse ──(MCP 自訂連接器)──▶ Worker /mcp ──▶ D1 收件匣
 | `lazytodo_summary` | 週／月摘要：完成幾件、快到期、逾期、花費 vs 預算（總額、分類、專案）、放太久的草稿 |
 | `lazytodo_inbox_status` | 看還有哪些沒被 App 收走（pending），以及最近 24 小時 App 怎麼處理每一筆（recent：ok／notFound／duplicate…＋放到哪個清單／抽屜／專案） |
 | `lazytodo_cancel` | 取消還沒被 App 收走的（用回覆裡的收件匣 id） |
+| `lazytodo_read_note` | 看整篇筆記（含照片、截圖、分鏡、機位圖、PDF 頁面和圖裡辨識出的字）。使用者叫 AI 看某一篇時才用；第一次叫是「要求」，回 `pending`＋打開 App 的連結，使用者打開 App 自動上傳那一篇後再叫一次就是完整內容。存 7 天。見下面「按需看整篇筆記」 |
 | `lazytodo_open_link` | 唯讀：拿「一鍵打開 App」的 https 網址（代號 i／t／f／s／b，見下面轉址頁）。用打工薪水帳、記帳的工具寫完後，跟它拿連結附在回覆最後；密語一直留在 Cloudflare |
 
 同樣內容 10 分鐘內重送會被忽略（Muse 重試不會重複建立）。名稱（清單／抽屜／專案）要完整：有好幾個相近的就不猜，結果會寫在 inbox_status。
@@ -44,6 +45,21 @@ Muse ──(MCP 自訂連接器)──▶ Worker /mcp ──▶ D1 收件匣
 - 生活：「午餐 120」「把買電池改到明天」「我交完報告了」「這週要交什麼？」「這個月預算還剩多少？」
 - **讀信後幫你更新（A3）**：把老師或劇組的信貼給 Muse（或讓 Muse 讀 Gmail 連接器），說「照這封信更新 LazyTodo」。Muse 會先 `lazytodo_read_snapshot` 找到相關專案和待辦，再用 `lazytodo_change` 改日期（`todo_edit` 的 `due`、`milestone_edit` 的 `date`）或 `project_add_milestones` 加新日期；沒有的才用 `lazytodo_add` 新增。
 - 定時摘要：在 Muse 設定每週日晚上「用 lazytodo_summary 給我這週摘要」。
+- 看圖片筆記：「幫我看《12/20 拍攝 分鏡》」「看一下我昨天拍的簡報筆記，整理重點」。
+
+## 按需看整篇筆記（1.3.0）
+
+平常快照每篇只有前 1000 字、沒有圖（`rich=true` 的筆記 AI 只看得到標題）。使用者在聊天裡叫 AI 看某一篇，就是放行，不用在 App 按同意。
+
+1. AI 用 `lazytodo_read_snapshot` 找 id，呼叫 `lazytodo_read_note(id)`。
+2. 7 天內傳過、之後沒改 → 直接回：第 1 個內容是整篇文字（Markdown：內文、勾選、表格、劇本、每張圖的位置 `[圖 n]`＋圖裡辨識出的字、分鏡每格說明、機位圖用文字描述擺位、PDF 文字），後面是圖片（MCP `image` 格式，長邊最多 1568 像素）。圖多會分頁（每頁最多 8 張、約 3 MB），`page=2` 繼續；`images=false` 只要文字。
+3. 還沒傳 → 回 `status: "pending"`＋`[打開金魚腦](…)` 連結。使用者點了打開 App，App 會自動上傳那一篇（今日頁頂端會閃「正在傳給 Claude／Muse」），好了再叫一次。30 分鐘內沒打開要重新要求。App 進背景、iOS 背景刷新時也會順便檢查。
+4. 傳過之後使用者又改了 → 先回舊版（標明是舊的），同時請 App 重傳。
+5. 使用者在 App 設定關掉「允許 AI 要求看完整筆記」、或那篇設成「不給 AI 看」→ AI 會收到原因。設定也可以選「每次傳之前先問我」。
+
+**存哪、多久、誰看得到**：圖片放 R2 `lazytodo-files` 的 `ondemand/<筆記id>/<版本>/`，D1 `muse_note_share` 記清單；7 天後每日排程（台灣 03:17）刪掉，同一篇改過重傳會立刻刪舊版。只有 Muse／Claude token 能要求、能讀；給 Claude 的圖直接放在工具回覆裡、沒有網址；給 Muse 另外附 30 分鐘失效的 `/f/<隨機碼>` 圖片網址（以防 Muse 不吃 MCP 圖片格式）。App 設定頁可一鍵「清除已傳給 AI 的內容」。
+
+**貼給 Muse 的一句話**：使用者叫你看金魚腦裡的某一篇筆記時，先用 lazytodo_read_snapshot 找 id，再用 lazytodo_read_note 讀；回 pending 就把連結給使用者，請他點了打開 App，他說好了再讀一次。如果看不到圖片，就開回覆最後的圖片網址。
 
 ## 部署（第一次，約 5 分鐘）
 
@@ -229,6 +245,12 @@ npx wrangler dev             # 本機跑（會用本機 D1）
 | GET | `/api/inbox` | 還沒 ack 的項目（最舊的在前，最多 500） |
 | POST | `/api/ack` | `{ "ids": [...] }`，順便清掉 30 天前已 ack 的 |
 | PUT | `/api/snapshot` | 上傳快照 JSON（最大 1.5 MB） |
+| GET | `/api/note-requests` | AI 要看、還沒上傳的筆記 `{ requests: [{ noteId, requestedBy, requestedAt }], limits }`（30 分鐘內的） |
+| PUT | `/api/note-content/<筆記id>/<版本>/<n>` | 上傳第 n 張圖（`image/jpeg`／`image/png`，每張 ≤5 MB，最多 40 張） |
+| PUT | `/api/note-content/<筆記id>/<版本>` | 最後送：`{ title, updated, markdown, images: [{ n, mime, caption }] }` → 標成可讀 7 天、刪掉舊版本 |
+| POST | `/api/note-refuse/<筆記id>` | `{ reason }`：不給看（設定關掉、單篇鎖住、使用者按不要） |
+| GET | `/api/note-shares` | 目前可讀的筆記與被讀次數 |
+| DELETE | `/api/note-content` | 一鍵清除全部已傳內容 |
 
 收件匣項目：`{ id, kind, title, source, createdAt, ...欄位 }`，欄位見 `src/core.js` 的 `validateInboxItem`。
 修改動作：`kind: "action"`，`{ id, action, targetId, title(新標題或空字串), label, expect, confirm?, basedOn, ...欄位 }`，欄位見 `validateAction`；欄位是空字串＝清掉。`source` 是 `muse` 或 `claude`；`confirm` 是 `delete`／`batch`／`rewrite`。
