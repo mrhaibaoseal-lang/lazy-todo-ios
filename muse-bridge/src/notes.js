@@ -10,6 +10,7 @@
 // Muse 另外附 30 分鐘就失效的圖片網址（/f/<隨機碼>），以免它不吃 MCP 的圖片格式。
 
 import { json, readSnapshot } from "./core.js";
+import { notifyNoteRequest } from "./push.js";
 
 export const NOTE_LIMITS = {
   keepDays: 7,
@@ -148,11 +149,13 @@ export async function callNoteTool(env, name, args, source, openLinks = {}, orig
      ON CONFLICT(note_id) DO UPDATE SET status = CASE WHEN status = 'ready' AND expires_at > ? THEN status ELSE 'pending' END,
        requested_by = excluded.requested_by, requested_at = excluded.requested_at`,
   ).bind(id, source, now, now).run();
+  // 有設 Bark 就推「Claude 想看《…》」，使用者點了打開 App 就會上傳
+  const pushed = await notifyNoteRequest(env, source, note.title);
   const refusedBefore = row && row.status === "refused" ? `（上次被拒絕：${row.detail || "App 設定不給看"}；已重新請求一次）` : "";
   return text(JSON.stringify({
     status: "pending",
     title: note.title ?? "",
-    message: `金魚腦還沒上傳「${note.title ?? ""}」${refusedBefore}。請把下面的連結給使用者，請他點一下打開 App（打開就會自動上傳這一篇），他說好了之後再呼叫一次 lazytodo_read_note。${NOTE_LIMITS.pendingMinutes} 分鐘內沒打開就要重新要求。`,
+    message: `金魚腦還沒上傳「${note.title ?? ""}」${refusedBefore}。${pushed?.ok ? "已推通知到使用者的 iPhone，他點通知就會打開 App；也" : ""}請把下面的連結給使用者，請他點一下打開 App（打開就會自動上傳這一篇），他說好了之後再呼叫一次 lazytodo_read_note。${NOTE_LIMITS.pendingMinutes} 分鐘內沒打開就要重新要求。`,
     link: openLinks.i ?? null,
     markdown: link,
   }));
