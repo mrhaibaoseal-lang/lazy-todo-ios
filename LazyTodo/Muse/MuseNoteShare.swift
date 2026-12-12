@@ -57,6 +57,8 @@ final class MuseNoteShare: ObservableObject {
         var who: String
     }
     @Published private(set) var asks: [Ask] = []
+    /// 手動傳完的結果（`.museNoteShareAlert()` 顯示）
+    @Published var message: String?
     private var working = false
 
     /// 傳過的紀錄（設定頁「最近傳給 AI 的筆記」）。
@@ -514,5 +516,56 @@ enum MuseBackground {
         let r = BGAppRefreshTaskRequest(identifier: id)
         r.earliestBeginDate = Date().addingTimeInterval(15 * 60)
         try? BGTaskScheduler.shared.submit(r)
+    }
+}
+
+/// 「讓 AI 看完整內容」子選單：筆記編輯器、PDF 內頁、筆記牆長按都用這一個。
+/// 結果訊息放在 MuseNoteShare.shared.message，畫面掛 `.museNoteShareAlert()` 顯示。
+struct MuseNoteShareMenu: View {
+    let note: Note
+    var beforeUpload: () -> Void = {}
+    @Environment(\.modelContext) private var context
+
+    var body: some View {
+        if MuseSync.shared.isConnected {
+            let locked = MuseNoteShare.isLocked(note.id)
+            Menu {
+                if !locked {
+                    Button {
+                        beforeUpload()
+                        let n = note, ctx = context
+                        Task { await MuseNoteShare.shared.uploadFromMenu(n, context: ctx) }
+                    } label: { Label("現在傳給 Claude／Muse 看", systemImage: "arrow.up.circle") }
+                }
+                Button {
+                    MuseNoteShare.setLocked(note.id, !locked)
+                } label: {
+                    Label(locked ? "允許 AI 看這篇" : "不給 AI 看這篇", systemImage: locked ? "lock.open" : "lock")
+                }
+            } label: { Label("讓 AI 看完整內容", systemImage: "eye") }
+        }
+    }
+}
+
+extension MuseNoteShare {
+    /// 從選單手動傳：結果放 message 給畫面顯示。
+    func uploadFromMenu(_ note: Note, context: ModelContext) async {
+        let title = note.headline
+        let err = await upload(note, context: context)
+        message = err ?? "已傳《\(title)》給 Claude／Muse（7 天後自動刪）。回聊天說「好了」或「看我剛剛傳的《\(title)》」。"
+    }
+}
+
+extension View {
+    /// 顯示「現在傳給 Claude／Muse 看」的結果。
+    func museNoteShareAlert() -> some View { modifier(MuseNoteShareAlert()) }
+}
+
+private struct MuseNoteShareAlert: ViewModifier {
+    @ObservedObject private var share = MuseNoteShare.shared
+    func body(content: Content) -> some View {
+        content.alert(share.message ?? "", isPresented: Binding(get: { share.message != nil }, set: { if !$0 { share.message = nil } })) {
+            Button("好") { share.message = nil }
+        }
     }
 }

@@ -38,8 +38,6 @@ struct NoteEditorView: View {
     @State private var receiptCard: ReceiptCard?
     @State private var showTidy = false
     @State private var handoff: HandoffPayload?
-    @State private var aiShareMessage: String?
-    @State private var aiLocked = false
     @State private var pasteBack: PasteBackItem?
     @State private var transcribeFile: TranscribeJob?
     @FocusState private var addLineFocused: Bool
@@ -187,10 +185,7 @@ struct NoteEditorView: View {
                 blocks = PasteBackTarget.insertAtTop(new, into: blocks)
             }
         }
-        .alert(aiShareMessage ?? "", isPresented: Binding(get: { aiShareMessage != nil }, set: { if !$0 { aiShareMessage = nil } })) {
-            Button("好") { aiShareMessage = nil }
-        }
-        .onAppear { aiLocked = MuseNoteShare.isLocked(note.id) }
+        .museNoteShareAlert()
         .alert("存成範本", isPresented: $savingTemplate) {
             TextField("範本名稱", text: $templateName)
             Button("取消", role: .cancel) {}
@@ -453,25 +448,7 @@ struct NoteEditorView: View {
                         persist()
                         handoff = Handoff.payload(note: note, title: title, blocks: blocks)
                     } label: { Label("交給 AI（Gemini／Muse…）", systemImage: "paperplane") }
-                    if MuseSync.shared.isConnected {
-                        Menu {
-                            if !aiLocked {
-                                Button {
-                                    persist()
-                                    Task {
-                                        let err = await MuseNoteShare.shared.upload(note, context: context)
-                                        aiShareMessage = err ?? "已傳給 Claude／Muse（7 天後自動刪）。回聊天說「看我剛剛傳的《\(note.headline)》」。"
-                                    }
-                                } label: { Label("現在傳給 Claude／Muse 看", systemImage: "eye") }
-                            }
-                            Button {
-                                aiLocked.toggle()
-                                MuseNoteShare.setLocked(note.id, aiLocked)
-                            } label: {
-                                Label(aiLocked ? "允許 AI 看這篇" : "不給 AI 看這篇", systemImage: aiLocked ? "lock.open" : "lock")
-                            }
-                        } label: { Label("讓 AI 看完整內容", systemImage: "eye") }
-                    }
+                    MuseNoteShareMenu(note: note) { persist() }
                     Button {
                         // 手動貼上：剪貼簿裡的 AI 整理直接放回這則（課堂筆記會抓作業與考試）
                         let text = UIPasteboard.general.string ?? ""
