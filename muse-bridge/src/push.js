@@ -19,13 +19,13 @@
 import { OPEN_TARGETS } from "./open.js";
 
 export const PUSH_LIMITS = {
-  title: 60,
+  title: 60, // 顯示成副標題；通知的大標題固定是 App 名字
   body: 300,
   dedupMinutes: 10,
   keepDays: 14,
   totalPerDay: 80,
   perSource: {
-    ai: { hour: 6, day: 30 },
+    ai: { hour: 10, day: 40 },
     lazytodo: { hour: 10, day: 40 },
     release: { hour: 15, day: 30 },
     app: { hour: 10, day: 30 }, // 每個 app:<名> 各自一份
@@ -42,7 +42,50 @@ export const PUSH_SCHEMA = [
    )`,
   `CREATE INDEX IF NOT EXISTS muse_push_src ON muse_push (source, created_at)`,
   `CREATE TABLE IF NOT EXISTS muse_push_release (tag TEXT PRIMARY KEY, seen_at INTEGER NOT NULL)`,
+  // 各 App 的圖示：feather-source 每次通報新版本時順便帶來（Release 裡的 feather-icon.png），用名字查
+  `CREATE TABLE IF NOT EXISTS muse_push_icon (name TEXT PRIMARY KEY, icon TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
 ];
+
+/**
+ * 推播用的 App 身分：通知的大標題＝App 名字、頭像＝App 圖示、每個 App 一個分組。
+ * key 是 PushHub.notify 的 app、也是 lazytodo_push 的 app。
+ */
+export const PUSH_APPS = {
+  lazytodo: { name: "金魚腦", schemes: ["lazytodo"], codes: ["i", "t"],
+    icon: "https://raw.githubusercontent.com/mrhaibaoseal-lang/lazy-todo-ios/main/Assets/AppIcon-1024.png" },
+  feather: { name: "Feather", schemes: ["feather"], codes: ["f"] },
+  shiftpay: { name: "打工薪水帳", schemes: ["shiftpay"], codes: ["s"] },
+  imbroke: { name: "ImbrokeAF", schemes: ["imbrokeaf"], codes: ["b"] },
+};
+
+/** 從要打開的連結猜是哪個 App（猜不到就是金魚腦）。 */
+export function appForOpen(open) {
+  const s = typeof open === "string" ? open.trim() : "";
+  const scheme = (s.match(/^([a-z][a-z0-9+.-]*):\/\//i)?.[1] || "").toLowerCase();
+  for (const [k, a] of Object.entries(PUSH_APPS)) if (a.codes.includes(s) || a.schemes.includes(scheme)) return k;
+  return "lazytodo";
+}
+
+/** 圖示網址只收自己的 GitHub、自己的 Worker。 */
+export function checkIcon(icon) {
+  if (typeof icon !== "string" || !icon) return null;
+  let u;
+  try { u = new URL(icon); } catch { return null; }
+  if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+  const h = u.hostname.toLowerCase();
+  const p = u.pathname;
+  if ((h === "github.com" || h === "raw.githubusercontent.com") && p.startsWith("/mrhaibaoseal-lang/")) return u.toString();
+  if (h.endsWith(".mr-haibaoseal.workers.dev")) return u.toString();
+  return null;
+}
+
+async function iconFor(db, name, fallback) {
+  try {
+    const row = await db.prepare("SELECT icon FROM muse_push_icon WHERE name = ?").bind(name).first();
+    if (row?.icon) return row.icon;
+  } catch { /* 表還沒建 */ }
+  return fallback || null;
+}
 
 let pushSchemaReady = false;
 export function resetPushSchemaFlagForTests() { pushSchemaReady = false; }
@@ -76,8 +119,8 @@ function pushOff(env) {
 // ───────── 連結白名單 ─────────
 
 const LAZYTODO_PATHS = /^lazytodo:\/\/(inbox|today|todos|quick|class|calendar(\/\d{4}-\d{2}-\d{2})?|note\/[A-Za-z0-9_-]{1,80})$/;
-/** 其他自己的 App：scheme → 名稱。新 App 要能被點開就加在這裡（或用 PUSH_EXTRA_SCHEMES 變數，逗號分隔）。 */
-export const APP_SCHEMES = { feather: "Feather", shiftpay: "打工薪水帳", imbrokeaf: "ImbrokeAF" };
+/** 其他自己的 App 的 scheme（從 PUSH_APPS 來）。新 App 要能被點開就加進 PUSH_APPS（或用 PUSH_EXTRA_SCHEMES 變數，逗號分隔）。 */
+const APP_SCHEMES = () => Object.values(PUSH_APPS).flatMap((a) => a.schemes).filter((x) => x !== "lazytodo");
 const SAFE_PATH = /^[A-Za-z0-9._~\/-]{0,120}(\?[A-Za-z0-9._~=&%-]{0,200})?$/;
 
 /**
@@ -106,7 +149,7 @@ export function checkOpen(open, env) {
     return { error: `這個網站不在白名單：${host}` };
   }
   if (scheme === "http" || scheme === "javascript" || scheme === "data" || scheme === "file") return { error: "不允許這種連結" };
-  if (!Object.hasOwn(APP_SCHEMES, scheme) && !extra.includes(scheme)) return { error: `不在白名單的 App：${scheme}://` };
+  if (!APP_SCHEMES().includes(scheme) && !extra.includes(scheme)) return { error: `不在白名單的 App：${scheme}://` };
   if (!SAFE_PATH.test(rest)) return { error: "連結裡有不允許的字元" };
   return { url: `${scheme}://${rest}` };
 }
@@ -150,7 +193,8 @@ function bucketOf(source) {
 const SOURCE_RE = /^(ai|lazytodo|release|app:[a-z0-9-]{2,20})$/;
 
 /**
- * 送一則推播。msg：{ source, title, body?, open?, urgent?, group?, id? }
+ * 送一則推播。msg：{ source, title, body?, open?, urgent?, app?, appName?, icon?, id? }
+ * 通知長相：大標題＝App 名字（旁邊是 App 圖示）、副標題＝title、內容＝body；每個 App 一個分組。
  * 回 { status: "sent" | "duplicate" | "limited" | "off" | "invalid" | "failed", message, ok }
  * 永遠不丟例外（推播失敗不該讓呼叫的工具失敗）。
  */
@@ -183,17 +227,27 @@ export async function sendPush(env, msg, fetchImpl = fetch) {
     if ((await count("source = ?", now - 86400000, source)) >= lim.day) return limited(db, source, fp, now, `每天最多 ${lim.day} 則`);
     if ((await count("1 = 1", now - 86400000)) >= PUSH_LIMITS.totalPerDay) return limited(db, source, fp, now, `全部加起來每天最多 ${PUSH_LIMITS.totalPerDay} 則`);
 
-    const group = clip(msg?.group || defaultGroup(source), 30);
-    const payload = { device_key: key, level: msg?.urgent ? "timeSensitive" : "active", group };
+    const appKey = typeof msg?.app === "string" && PUSH_APPS[msg.app] ? msg.app : null;
+    const appName = clip(msg?.appName || (appKey ? PUSH_APPS[appKey].name : "") || defaultGroup(source), 30);
+    const icon = checkIcon(msg?.icon) || await iconFor(db, appName, appKey ? PUSH_APPS[appKey].icon : null);
+    const group = appName;
+    const level = msg?.urgent ? "timeSensitive" : "active";
+    const payload = { device_key: key, level, group };
     if (typeof msg?.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(msg.id)) payload.id = msg.id; // 同 id 會蓋掉上一則
     const ek = encKey(env);
     if (ek) {
       const iv = randomIv();
-      payload.ciphertext = await encryptPayload(ek, iv, { title, body: body || " ", group, ...(o.url ? { url: o.url } : {}) });
+      // Bark 解密後整包換掉 userInfo，所以 level、icon、url 都要放在密文裡
+      payload.ciphertext = await encryptPayload(ek, iv, {
+        title: appName, subtitle: title, body: body || " ", group, level,
+        ...(icon ? { icon } : {}), ...(o.url ? { url: o.url } : {}),
+      });
       payload.iv = iv;
     } else {
-      payload.title = title;
+      payload.title = appName;
+      payload.subtitle = title;
       if (body) payload.body = body;
+      if (icon) payload.icon = icon;
       if (o.url) payload.url = o.url;
     }
 
@@ -226,9 +280,8 @@ async function limited(db, source, fp, now, why) {
 }
 
 function defaultGroup(source) {
-  if (source === "release") return "新版本";
-  if (source === "lazytodo" || source === "ai") return "金魚腦";
-  return source.slice(4);
+  if (source.startsWith("app:")) return source.slice(4);
+  return "金魚腦";
 }
 
 /** 每日排程：清掉 14 天前的紀錄。 */
@@ -246,7 +299,7 @@ function firstNoteLine(notes) {
 // ───────── 新版本發佈（feather-source Worker 透過 PushHub.releases 傳來） ─────────
 
 /**
- * apps：[{ repo, tag, name, version, build, notes? }]（每個 App 最新一版；repo＋tag 當作唯一鍵）。
+ * apps：[{ repo, tag, name, version, build, notes?, icon? }]（每個 App 最新一版；repo＋tag 當作唯一鍵）。
  * 第一次（表是空的）只記下來不推，避免一次跳十幾則；之後新的 tag 才推。
  */
 export async function notifyReleases(env, apps, fetchImpl = fetch) {
@@ -260,6 +313,17 @@ export async function notifyReleases(env, apps, fetchImpl = fetch) {
   const first = !(await db.prepare("SELECT tag FROM muse_push_release LIMIT 1").first());
   let pushed = 0, seen = 0;
   const now = Date.now();
+  // 記下各 App 的圖示（有變才寫）
+  for (const a of list) {
+    const icon = checkIcon(a.icon);
+    const name = typeof a.name === "string" ? a.name.trim().slice(0, 30) : "";
+    if (!icon || !name) continue;
+    const old = await db.prepare("SELECT icon FROM muse_push_icon WHERE name = ?").bind(name).first();
+    if (old?.icon !== icon) {
+      await db.prepare("INSERT INTO muse_push_icon (name, icon, updated_at) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET icon = excluded.icon, updated_at = excluded.updated_at")
+        .bind(name, icon, now).run();
+    }
+  }
   for (const a of list) {
     const known = await db.prepare("SELECT tag FROM muse_push_release WHERE tag = ?").bind(a.key).first();
     if (known) continue;
@@ -269,10 +333,11 @@ export async function notifyReleases(env, apps, fetchImpl = fetch) {
     const ver = [a.version, a.build ? `(${a.build})` : ""].filter(Boolean).join(" ");
     const r = await sendPush(env, {
       source: "release",
-      title: `${clip(a.name || "App", 30)} ${ver} 可以更新了`.trim(),
+      appName: clip(a.name || "App", 30),
+      icon: a.icon,
+      title: `${ver} 可以更新了`.trim(),
       body: clip(firstNoteLine(a.notes), 120) || "點了打開 Feather 更新",
       open: "feather://",
-      group: "新版本",
     }, fetchImpl);
     if (r.ok) pushed++;
   }
@@ -301,6 +366,7 @@ export async function notifyInbox(env, caller, fetchImpl = fetch) {
   const names = rows.slice(0, 3).map((r) => clip(r.title, 20)).join("、");
   return sendPush(env, {
     source: "lazytodo",
+    app: "lazytodo",
     id: "lazytodo-inbox",
     title: `${WHO[caller] || "AI"} 幫你寫了東西，收件匣有 ${total} 件`,
     body: `${names}${total > 3 ? " 等" : ""}。點了打開金魚腦匯入`,
@@ -313,6 +379,7 @@ export async function notifyNoteRequest(env, caller, title, fetchImpl = fetch) {
   if (!barkKey(env)) return null;
   return sendPush(env, {
     source: "lazytodo",
+    app: "lazytodo",
     title: `${WHO[caller] || "AI"} 想看《${clip(title || "筆記", 24)}》`,
     body: "點了打開金魚腦，會自動上傳這一篇",
     open: "i",
@@ -338,6 +405,7 @@ export async function remindStaleInbox(env, now = Date.now(), fetchImpl = fetch)
   const total = (await db.prepare("SELECT COUNT(*) AS n FROM muse_inbox WHERE acked_at IS NULL").first())?.n ?? row.n;
   const r = await sendPush(env, {
     source: "lazytodo",
+    app: "lazytodo",
     id: "lazytodo-inbox",
     title: `還有 ${total} 件等你匯入金魚腦`,
     body: "AI 幫你寫的東西還在收件匣，點了打開金魚腦",

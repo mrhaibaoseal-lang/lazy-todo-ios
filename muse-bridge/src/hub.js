@@ -10,15 +10,19 @@
 // 詳細用法見 repo 的 HANDOFF.md「Bark 推播」。
 
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { sendPush, notifyReleases } from "./push.js";
+import { sendPush, notifyReleases, PUSH_APPS } from "./push.js";
 
 export class PushHub extends WorkerEntrypoint {
-  /** 其他 App 推一則。msg：{ app, title, body?, open?, urgent?, group?, id? }。回 { status, ok, message }。 */
+  /**
+   * 其他 App 推一則。msg：{ app, title, body?, open?, urgent?, name?, icon?, id? }。回 { status, ok, message }。
+   * 通知大標題＝App 名字（PUSH_APPS 裡有就用那個，不然用 name），副標題＝title。
+   */
   async notify(msg) {
     const app = String(msg?.app || "").trim().toLowerCase();
-    if (!/^[a-z0-9-]{2,20}$/.test(app)) return { status: "invalid", ok: false, message: "app 要是 2–20 個小寫英數字" };
-    const { title, body, open, urgent, group, id } = msg || {};
-    return sendPush(this.env, { source: `app:${app}`, title, body, open, urgent, group, id });
+    if (!/^[a-z0-9-]{2,20}$/.test(app) || app === "lazytodo") return { status: "invalid", ok: false, message: "app 要是 2–20 個小寫英數字（不能用 lazytodo）" };
+    const { title, body, open, urgent, name, icon, id } = msg || {};
+    const known = Object.hasOwn(PUSH_APPS, app) ? app : null;
+    return sendPush(this.env, { source: `app:${app}`, app: known, appName: known ? undefined : (typeof name === "string" ? name : app), title, body, open, urgent, icon, id });
   }
 
   /** feather-source Worker 排程呼叫：各 App 最新一版 [{ repo, tag, name, version, build, notes }]。 */

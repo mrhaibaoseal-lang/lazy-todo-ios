@@ -276,14 +276,16 @@
 規劃文件：https://claude.ai/artifact/5hfYjZ2K33z6D1J9tUvENv 。App 沒有自己的 APNs，借 Bark App 收推播；**App 端沒有改任何東西**。
 - **金鑰**：只放 lazytodo-muse Worker 的密鑰 `BARK_KEY`（Bark 首頁網址中間那段；整串網址貼進去也認得）。選配 `BARK_ENC_KEY`：Bark「加密設定」選 AES256＋GCM＋noPadding，金鑰 32 字（AES128 則 16 字）、IV 隨便填 12 字（Worker 每則自己帶隨機 IV）。`PUSH_OFF=1` 全部關掉。沒設 `BARK_KEY` 一切照舊、安靜跳過。
 - **程式**：`muse-bridge/src/push.js`（`sendPush` 唯一出口：POST `https://api.day.app/push`、金鑰只在內容、連結白名單 `checkOpen`、頻率、10 分鐘去重、紀錄表 `muse_push` 只存雜湊留 14 天）；`hub.js`（`PushHub` 具名 entrypoint）；`core.js` 工具 `lazytodo_push`、寫入後 `autoPush`；`notes.js` 想看筆記時推；`index.js` 排程（每日清紀錄、每 30 分鐘催收件匣）。
+- **通知長相**（使用者定案）：大標題＝App 名字、旁邊頭像＝App 圖示（Bark 的 icon，以通訊通知顯示）、副標題＝這則要講什麼、內容＝細節；每個 App 一個分組（group＝App 名字）。App 身分表 `PUSH_APPS`（lazytodo 金魚腦／feather／shiftpay 打工薪水帳／imbroke ImbrokeAF）；圖示：金魚腦固定用 repo 的 `Assets/AppIcon-1024.png`，其他 App 從 feather-source 通報新版本時帶來的 Release 圖示學（表 `muse_push_icon`，用 App 名字對）。加密時 level、icon、url 都放進密文（Bark 解密後整包換掉 userInfo）。
+- **聊天時優先用 Bark**（使用者定案）：Claude／Muse 要使用者打開 App 確認或匯入時，先 `lazytodo_push`（open：i 金魚腦收件匣、t 今天、f Feather、s 薪水帳待確認、b 記帳待確認），聊天裡的 https 連結（`lazytodo_open_link`、寫入回覆裡的連結）保留當備用，不要刪。Muse 和 Claude 用同一個金魚腦連接器，工具一樣。
 - **金魚腦的通知**（起床早報使用者說不做）：
   1. AI（lazytodo_add／change）寫入後：「Muse／Claude 幫你寫了東西，收件匣有 N 件」→ lazytodo://inbox，Bark id `lazytodo-inbox`（新的蓋掉舊的）。
   2. lazytodo_read_note 第一次要求、App 還沒上傳：「Claude 想看《…》」→ lazytodo://inbox。
   3. 使用者叫 AI 推：`lazytodo_push`（title、body、open、urgent）。
   4. 新版本：feather-source Worker 每 5 分鐘把各 App 最新 Release 交給 `PushHub.releases()`，新的才推「XX 0.2.0 (150) 可以更新了」→ feather://（第一次只記下不推）。
   5. 收件匣放超過 2 小時沒匯入：催一次（同一批不再催；台灣 0–8 點不催）。
-- **頻率**：ai 每小時 6／每天 30；lazytodo 10／40；release 15／30；每個 app:<名> 10／30；全部每天 80。
-- **連結白名單**：代號 i t f s b、`lazytodo://inbox|today|todos|quick|class|calendar/日期|note/<id>`、`feather://`、`shiftpay://`、`imbrokeaf://`（`APP_SCHEMES`，或變數 `PUSH_EXTRA_SCHEMES` 逗號分隔）、`https://*.mr-haibaoseal.workers.dev`、`https://github.com/mrhaibaoseal-lang/…`。其他一律拒絕、整則不推。
+- **頻率**：ai 每小時 10／每天 40；lazytodo 10／40；release 15／30；每個 app:<名> 10／30；全部每天 80。
+- **連結白名單**：代號 i t f s b、`lazytodo://inbox|today|todos|quick|class|calendar/日期|note/<id>`、`feather://`、`shiftpay://`、`imbrokeaf://`（`PUSH_APPS` 的 scheme，或變數 `PUSH_EXTRA_SCHEMES` 逗號分隔）、`https://*.mr-haibaoseal.workers.dev`、`https://github.com/mrhaibaoseal-lang/…`。其他一律拒絕、整則不推。
 
 ### 其他 App 怎麼接（記帳 ImbrokeAF、打工薪水帳、UFC…）
 1. 那個 App 的 Cloudflare Worker `wrangler.toml` 加：
@@ -296,10 +298,11 @@
 2. 程式裡：
    ```js
    const r = await env.PUSH.notify({ app: "imbroke", title: "本月餐費超過預算", body: "已花 5,200／5,000 元", open: "imbrokeaf://pending", urgent: false });
+   // 不在 PUSH_APPS 的 App 可以帶 name（大標題）和 icon（只收 github.com／raw.githubusercontent.com 的 mrhaibaoseal-lang、自己的 workers.dev）
    // r = { status: "sent" | "duplicate" | "limited" | "off" | "invalid" | "failed", ok, message }
    ```
    - `app`：2–20 個小寫英數字，決定頻率額度和通知分組，不能冒用 lazytodo／ai。
-   - `open`：只能是白名單；新 App 的 scheme（例如 UFC）要先加進 `push.js` 的 `APP_SCHEMES` 再部署 lazytodo-muse，或在 Cloudflare 設 `PUSH_EXTRA_SCHEMES`。
+   - `open`：只能是白名單；新 App（例如 UFC）建議加進 `push.js` 的 `PUSH_APPS`（名字、scheme）再部署 lazytodo-muse，或在 Cloudflare 設 `PUSH_EXTRA_SCHEMES`。
    - `id`（選填）：同 id 的新通知會蓋掉舊的，適合「目前狀態」類。
    - 失敗不會丟例外，看 `status` 就好；推播失敗不要讓主流程失敗。
 3. 沒有 Worker 的 App：新版本通知自動有；自己的事件要先有 Worker，或用 iPhone 本機通知。

@@ -58,12 +58,14 @@ test("沒設金鑰就安靜跳過，不打 Bark", async () => {
 });
 
 test("推一則：POST、金鑰在內容裡、回覆不含金鑰、紀錄不含內容", async () => {
-  const r = await sendPush(env, { source: "ai", title: "交報告", body: "明天中午前", open: "t", urgent: true });
+  const r = await sendPush(env, { source: "ai", app: "lazytodo", title: "交報告", body: "明天中午前", open: "t", urgent: true });
   assert.equal(r.status, "sent");
   assert.equal(sent.length, 1);
   assert.equal(sent[0].url, "https://api.day.app/push");
   assert.equal(sent[0].body.device_key, KEY);
-  assert.equal(sent[0].body.title, "交報告");
+  assert.equal(sent[0].body.title, "金魚腦");
+  assert.equal(sent[0].body.subtitle, "交報告");
+  assert.equal(sent[0].body.group, "金魚腦");
   assert.equal(sent[0].body.url, "lazytodo://today");
   assert.equal(sent[0].body.level, "timeSensitive");
   assert.ok(!JSON.stringify(r).includes(KEY));
@@ -111,7 +113,9 @@ test("加密：AES-GCM，內容不出現在明文欄位，用同一把鑰匙解�
   const key = await crypto.subtle.importKey("raw", enc.encode(ek), { name: "AES-GCM" }, false, ["decrypt"]);
   const data = Uint8Array.from(atob(b.ciphertext), (c) => c.charCodeAt(0));
   const plain = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: enc.encode(b.iv) }, key, data)));
-  assert.equal(plain.title, "秘密標題");
+  assert.equal(plain.title, "金魚腦");
+  assert.equal(plain.subtitle, "秘密標題");
+  assert.equal(plain.level, "active");
   assert.equal(plain.body, "秘密內容");
   assert.equal(plain.url, "lazytodo://inbox");
   assert.equal(typeof (await encryptPayload(ek, "abcdefghijkl", {})), "string");
@@ -123,19 +127,34 @@ test("新版本：第一次只記下不推，之後新的才推", async () => {
   assert.equal(a.pushed, 0);
   assert.equal(sent.length, 0);
   assert.equal((await notifyReleases(env, v1)).pushed, 0);
-  const v2 = [{ repo: "lazy-todo-ios", tag: "feather-v0.2.0-150", name: "金魚腦", version: "0.2.0", build: "150", notes: "Merge pull request #42 from x/y\n\n加 Bark 推播\n細節" }];
+  const icon = "https://github.com/mrhaibaoseal-lang/lazy-todo-ios/releases/download/feather-v0.2.0-150/feather-icon.png";
+  const v2 = [{ repo: "lazy-todo-ios", tag: "feather-v0.2.0-150", name: "金魚腦", version: "0.2.0", build: "150", icon, notes: "Merge pull request #42 from x/y\n\n加 Bark 推播\n細節" }];
   assert.equal((await notifyReleases(env, v2)).pushed, 1);
-  assert.equal(sent[0].body.title, "金魚腦 0.2.0 (150) 可以更新了");
+  assert.equal(sent[0].body.title, "金魚腦");
+  assert.equal(sent[0].body.subtitle, "0.2.0 (150) 可以更新了");
+  assert.equal(sent[0].body.icon, icon);
+  assert.equal(sent[0].body.group, "金魚腦");
   assert.equal(sent[0].body.body, "加 Bark 推播");
   assert.equal(sent[0].body.url, "feather://");
   assert.equal((await notifyReleases(env, v2)).pushed, 0);
+  // 學到的圖示之後金魚腦的通知也用
+  await sendPush(env, { source: "ai", app: "lazytodo", title: "測試" });
+  assert.equal(sent.at(-1).body.icon, icon);
+  // 別人網站的圖示不收
+  await notifyReleases(env, [{ repo: "x", tag: "t1", name: "壞", icon: "https://evil.example/i.png" }]);
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM muse_push_icon WHERE name = '壞'").get().n, 0);
 });
 
 test("PushHub：其他 App 用自己的名字推，不能冒用金魚腦或 AI", async () => {
   const hub = new PushHub({}, env);
   const r = await hub.notify({ app: "imbroke", title: "本月超支 300 元", open: "imbrokeaf://pending" });
   assert.equal(r.status, "sent");
-  assert.equal(sent[0].body.group, "imbroke");
+  assert.equal(sent[0].body.group, "ImbrokeAF");
+  assert.equal(sent[0].body.title, "ImbrokeAF");
+  assert.equal(sent[0].body.subtitle, "本月超支 300 元");
+  await hub.notify({ app: "ufc", name: "UFC 賽程", title: "今晚主賽" });
+  assert.equal(sent.at(-1).body.title, "UFC 賽程");
+  assert.equal((await hub.notify({ app: "lazytodo", title: "冒用" })).status, "invalid");
   const rows = env.DB.raw.prepare("SELECT source FROM muse_push").all();
   assert.equal(rows[0].source, "app:imbroke");
   assert.equal((await hub.notify({ app: "", title: "x" })).status, "invalid");
@@ -162,6 +181,13 @@ test("lazytodo_push 工具", async () => {
   assert.ok(!r.result.isError);
   assert.equal(JSON.parse(r.result.content[0].text).status, "sent");
   assert.equal(sent[0].body.url, "lazytodo://todos");
+  assert.equal(sent[0].body.title, "金魚腦");
+  assert.equal(sent[0].body.icon, "https://raw.githubusercontent.com/mrhaibaoseal-lang/lazy-todo-ios/main/Assets/AppIcon-1024.png");
+  // 薪水帳待確認：名字跟著 open
+  await rpc(t, "lazytodo_push", { title: "新班表等你確認", open: "s" });
+  assert.equal(sent.at(-1).body.title, "打工薪水帳");
+  assert.equal(sent.at(-1).body.group, "打工薪水帳");
+  assert.equal(sent.at(-1).body.url, "shiftpay://pending");
   const bad = await rpc(t, "lazytodo_push", { title: "x", open: "https://phish.example" });
   assert.ok(bad.result.isError);
 });
@@ -173,7 +199,8 @@ test("AI 寫入後自動推「收件匣有 N 件」，用固定 id 蓋掉舊的"
   assert.match(r.result.content[0].text, /已自動推通知/);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].body.id, "lazytodo-inbox");
-  assert.match(sent[0].body.title, /Muse 幫你寫了東西，收件匣有 2 件/);
+  assert.equal(sent[0].body.title, "金魚腦");
+  assert.match(sent[0].body.subtitle, /Muse 幫你寫了東西，收件匣有 2 件/);
   assert.match(sent[0].body.body, /交分鏡|買電池/);
   assert.equal(sent[0].body.url, "lazytodo://inbox");
 });
@@ -202,7 +229,7 @@ test("收件匣放超過 2 小時沒匯入：白天催一次，半夜不催", as
   env.DB.raw.prepare("UPDATE muse_inbox SET created_at = ?").run(day - 3 * 3600000);
   const r = await remindStaleInbox(env, day);
   assert.equal(r.status, "sent");
-  assert.match(sent[0].body.title, /還有 1 件/);
+  assert.match(sent[0].body.subtitle, /還有 1 件/);
   // 同一批不再催
   assert.equal(await remindStaleInbox(env, day + 1800000), null);
   assert.ok(created > 0);
