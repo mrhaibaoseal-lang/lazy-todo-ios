@@ -51,12 +51,13 @@ export const PUSH_SCHEMA = [
  * 推播用的 App 身分：通知的大標題＝App 名字、頭像＝App 圖示、每個 App 一個分組。
  * key 是 PushHub.notify 的 app、也是 lazytodo_push 的 app。
  */
+// 圖示放在這個 repo（public）的 muse-bridge/icons/，256px，Bark 用 raw.githubusercontent.com 下載。
+const ICON_BASE = "https://raw.githubusercontent.com/mrhaibaoseal-lang/lazy-todo-ios/main/muse-bridge/icons/";
 export const PUSH_APPS = {
-  lazytodo: { name: "金魚腦", schemes: ["lazytodo"], codes: ["i", "t"],
-    icon: "https://raw.githubusercontent.com/mrhaibaoseal-lang/lazy-todo-ios/main/Assets/AppIcon-1024.png" },
-  feather: { name: "Feather", schemes: ["feather"], codes: ["f"] },
-  shiftpay: { name: "打工薪水帳", schemes: ["shiftpay"], codes: ["s"] },
-  imbroke: { name: "ImbrokeAF", schemes: ["imbrokeaf"], codes: ["b"] },
+  lazytodo: { name: "金魚腦", schemes: ["lazytodo"], codes: ["i", "t"], icon: ICON_BASE + "lazytodo.png" },
+  feather: { name: "Feather", schemes: ["feather"], codes: ["f"], icon: ICON_BASE + "feather.png" },
+  shiftpay: { name: "打工薪水帳", schemes: ["shiftpay"], codes: ["s"], icon: ICON_BASE + "shiftpay.png" },
+  imbroke: { name: "ImbrokeAF", schemes: ["imbrokeaf"], codes: ["b"], icon: ICON_BASE + "imbroke.png" },
 };
 
 /** 從要打開的連結猜是哪個 App（猜不到就是金魚腦）。 */
@@ -238,7 +239,8 @@ export async function sendPush(env, msg, fetchImpl = fetch) {
 
     const appKey = typeof msg?.app === "string" && PUSH_APPS[msg.app] ? msg.app : null;
     const appName = clip(msg?.appName || (appKey ? PUSH_APPS[appKey].name : "") || defaultGroup(source), 30);
-    const icon = checkIcon(msg?.icon) || await iconFor(db, appName, appKey ? PUSH_APPS[appKey].icon : null);
+    // 圖示：呼叫的人指定的 → PUSH_APPS 內建的 → feather-source 通報新版本時學到的（用 App 名字對）
+    const icon = checkIcon(msg?.icon) || (appKey ? PUSH_APPS[appKey].icon : null) || await iconFor(db, appName, null);
     const group = appName;
     const level = msg?.urgent ? "timeSensitive" : "active";
     const payload = { device_key: key, level, group };

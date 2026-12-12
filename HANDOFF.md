@@ -276,7 +276,8 @@
 規劃文件：https://claude.ai/artifact/5hfYjZ2K33z6D1J9tUvENv 。App 沒有自己的 APNs，借 Bark App 收推播；**App 端沒有改任何東西**。
 - **金鑰（兩個都要，使用者說「全部開加密」）**：lazytodo-muse Worker 的密鑰 `BARK_KEY`（Bark 首頁網址中間那段；整串網址貼進去也認得）＋ `BARK_ENC_KEY`（Bark「加密設定」：演算法 AES256、模式 GCM、填充只有 noPadding、金鑰 32 字（AES128 則 16 字）、IV 用 Bark 產生的就好，Worker 每則自己帶隨機 IV）。**一律加密**：少任何一個就完全不推，不會退回明文；其他 App 經過 PushHub 也一樣自動加密。`PUSH_OFF=1` 全部關掉。
 - **程式**：`muse-bridge/src/push.js`（`sendPush` 唯一出口：POST `https://api.day.app/push`、金鑰只在內容、連結白名單 `checkOpen`、頻率、10 分鐘去重、紀錄表 `muse_push` 只存雜湊留 14 天）；`hub.js`（`PushHub` 具名 entrypoint）；`core.js` 工具 `lazytodo_push`、寫入後 `autoPush`；`notes.js` 想看筆記時推；`index.js` 排程（每日清紀錄、每 30 分鐘催收件匣）。
-- **通知長相**（使用者定案）：大標題＝App 名字、旁邊頭像＝App 圖示（Bark 的 icon，以通訊通知顯示）、副標題＝這則要講什麼、內容＝細節；每個 App 一個分組（group＝App 名字）。App 身分表 `PUSH_APPS`（lazytodo 金魚腦／feather／shiftpay 打工薪水帳／imbroke ImbrokeAF）；圖示：金魚腦固定用 repo 的 `Assets/AppIcon-1024.png`，其他 App 從 feather-source 通報新版本時帶來的 Release 圖示學（表 `muse_push_icon`，用 App 名字對）。加密時 level、icon、url 都放進密文（Bark 解密後整包換掉 userInfo）。
+- **通知長相**（使用者定案）：大標題＝App 名字、旁邊頭像＝App 圖示（Bark 的 icon，以通訊通知顯示）、副標題＝這則要講什麼、內容＝細節；每個 App 一個分組（group＝App 名字）。App 身分表 `PUSH_APPS`（lazytodo 金魚腦／feather／shiftpay 打工薪水帳／imbroke ImbrokeAF）；圖示（1.4.1）：內建 App 的圖示放在 `muse-bridge/icons/`（256px，lazytodo／shiftpay／imbroke／feather；薪水帳、記帳取自各自最新 Release 的 feather-icon.png，Feather 取自 khcrysalis/Feather 的 AppIcon），Bark 從 `https://raw.githubusercontent.com/mrhaibaoseal-lang/lazy-todo-ios/main/muse-bridge/icons/<key>.png` 下載；App 換圖示要重做這張。順序：呼叫者指定的 icon → `PUSH_APPS` 內建 → feather-source 通報時學到的（表 `muse_push_icon`，給 UFC 這種不在 `PUSH_APPS` 的 App 用名字對）。加密時 level、icon、url 都放進密文（Bark 解密後整包換掉 userInfo）。
+- **不重複推**（1.4.1）：金魚腦寫入、讀筆記，以及薪水帳／記帳 Worker 的寫入都會自己推；工具說明要 AI 寫完不要再 `lazytodo_push`（曾經同一件事 33 秒內推兩次）。
 - **聊天時優先用 Bark**（使用者定案）：Claude／Muse 要使用者打開 App 確認或匯入時，先 `lazytodo_push`（open：i 金魚腦收件匣、t 今天、f Feather、s 薪水帳待確認、b 記帳待確認），聊天裡的 https 連結（`lazytodo_open_link`、寫入回覆裡的連結）保留當備用，不要刪。Muse 和 Claude 用同一個金魚腦連接器，工具一樣。
 - **金魚腦的通知**（起床早報使用者說不做）：
   1. AI（lazytodo_add／change）寫入後：「Muse／Claude 幫你寫了東西，收件匣有 N 件」→ lazytodo://inbox，Bark id `lazytodo-inbox`（新的蓋掉舊的）。
@@ -290,7 +291,7 @@
 ### 其他 App 怎麼接（記帳 ImbrokeAF、打工薪水帳、UFC…）
 **入口一覽**：Worker 名稱 `lazytodo-muse`（同一個 Cloudflare 帳號）、entrypoint `PushHub`、方法 `notify(msg)`，回 `{ status, ok, message }`。不用金鑰、不用自己加密。
 - `msg` 欄位：`app`（必填，小寫短名，例如 `shiftpay`、`imbroke`、`ufc`）、`title`（必填，副標題，60 字內）、`body`（300 字內）、`open`（點了打開，白名單內）、`urgent`（true＝時效性）、`name`（大標題，預設用 `PUSH_APPS` 的名字：shiftpay＝打工薪水帳、imbroke＝ImbrokeAF）、`icon`（選填）、`id`（同 id 新的蓋掉舊的）。
-- **App 圖示不用自己給**：feather-source Worker 每 5 分鐘把各 App 的 Release 圖示（`feather-icon.png`）報給 lazytodo-muse，按「App 顯示名稱（Info.plist 的 CFBundleDisplayName）」記下來；推播的大標題跟顯示名稱一樣，圖示就自動對上。顯示名稱跟 `PUSH_APPS` 不同時，傳 `name` 用顯示名稱。要自己指定也可以傳 `icon`，只收 `https://github.com/mrhaibaoseal-lang/…`、`https://raw.githubusercontent.com/mrhaibaoseal-lang/…`、自己的 `*.mr-haibaoseal.workers.dev`（私人 repo 的 raw 網址 Bark 下載不到，不要用）。金魚腦固定用 `https://raw.githubusercontent.com/mrhaibaoseal-lang/lazy-todo-ios/main/Assets/AppIcon-1024.png`。
+- **App 圖示不用自己給**：feather-source Worker 每 5 分鐘把各 App 的 Release 圖示（`feather-icon.png`）報給 lazytodo-muse，按「App 顯示名稱（Info.plist 的 CFBundleDisplayName）」記下來；推播的大標題跟顯示名稱一樣，圖示就自動對上。顯示名稱跟 `PUSH_APPS` 不同時，傳 `name` 用顯示名稱。要自己指定也可以傳 `icon`，只收 `https://github.com/mrhaibaoseal-lang/…`、`https://raw.githubusercontent.com/mrhaibaoseal-lang/…`、自己的 `*.mr-haibaoseal.workers.dev`（私人 repo 的 raw 網址 Bark 下載不到，不要用）。新 App 要固定圖示，就把 256px PNG 放進 `muse-bridge/icons/` 並加進 `PUSH_APPS`。
 1. 那個 App 的 Cloudflare Worker `wrangler.toml` 加：
    ```toml
    [[services]]
