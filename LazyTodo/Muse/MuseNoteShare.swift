@@ -511,8 +511,8 @@ struct MuseNoteShareSection: View {
 enum MuseBackground {
     nonisolated static let id = "com.mrhai.lazytodo.muse.refresh"
 
+    /// 自動備份（查新版）也用這個背景刷新，所以沒連 Muse 也要排。
     static func schedule() {
-        guard MuseSync.shared.isConnected else { return }
         let r = BGAppRefreshTaskRequest(identifier: id)
         r.earliestBeginDate = Date().addingTimeInterval(15 * 60)
         try? BGTaskScheduler.shared.submit(r)

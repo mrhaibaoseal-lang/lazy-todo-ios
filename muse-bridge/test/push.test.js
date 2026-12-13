@@ -48,7 +48,7 @@ test("金鑰：整串網址貼進來也認得，亂打的不認", () => {
 test("連結白名單", () => {
   const ok = (s) => assert.ok(checkOpen(s, {}).url, s);
   const bad = (s) => assert.ok(checkOpen(s, {}).error, s);
-  ok("i"); ok("f"); ok("lazytodo://inbox"); ok("lazytodo://calendar/2026-12-20"); ok("lazytodo://note/ABC-123");
+  ok("i"); ok("f"); ok("lazytodo://inbox"); ok("lazytodo://backup"); ok("lazytodo://calendar/2026-12-20"); ok("lazytodo://note/ABC-123");
   ok("feather://"); ok("shiftpay://pending"); ok("imbrokeaf://pending");
   ok(`${BASE}/o/x`); ok("https://github.com/mrhaibaoseal-lang/lazy-todo-ios/actions");
   bad("https://evil.example.com/"); bad("https://github.com/someone-else/x"); bad("http://lazytodo-muse.mr-haibaoseal.workers.dev/");
@@ -147,11 +147,12 @@ test("新版本：第一次只記下不推，之後新的才推", async () => {
   assert.equal(sent[0].body.subtitle, "0.2.0 (150) 可以更新了");
   assert.equal(sent[0].body.icon, icon);
   assert.equal(sent[0].body.group, "金魚腦");
-  assert.equal(sent[0].body.body, "加 Bark 推播");
-  assert.equal(sent[0].body.url, "feather://");
+  assert.equal(sent[0].body.body, "點這則會先自動備份，再帶你去 Feather 更新。加 Bark 推播");
+  assert.equal(sent[0].body.url, "lazytodo://backup");
   assert.equal((await notifyReleases(env, v2)).pushed, 0);
   // 學到的圖示給不在 PUSH_APPS 的 App 用（用名字對）；內建 App 用內建圖示
   await notifyReleases(env, [{ repo: "ufc", tag: "u1", name: "UFC FightCard", icon: "https://github.com/mrhaibaoseal-lang/ufc/releases/download/u1/feather-icon.png" }]);
+  assert.equal(sent.at(-1).body.url, "feather://"); // 其他 App 照舊直接開 Feather
   await new PushHub({}, env).notify({ app: "ufc", name: "UFC FightCard", title: "今晚主賽" });
   assert.equal(sent.at(-1).body.icon, "https://github.com/mrhaibaoseal-lang/ufc/releases/download/u1/feather-icon.png");
   await sendPush(env, { source: "ai", app: "lazytodo", title: "測試" });

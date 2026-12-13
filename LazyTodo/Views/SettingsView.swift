@@ -90,6 +90,17 @@ struct SettingsView: View {
                     Button { importingBackup = true } label: {
                         Label("從備份還原", systemImage: "arrow.down.doc")
                     }
+                    NavigationLink {
+                        AutoBackupListView()
+                    } label: {
+                        HStack {
+                            Label("自動備份", systemImage: "clock.arrow.circlepath")
+                            Spacer()
+                            Text(AutoBackup.shared.items.first.map { AutoBackupListView.dateText($0.info.createdAt) } ?? "還沒有")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.autoBackup")
                 } header: {
                     Text("備份")
                 } footer: {

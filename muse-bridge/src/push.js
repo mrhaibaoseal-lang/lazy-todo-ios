@@ -125,7 +125,7 @@ function pushOff(env) {
 
 // ───────── 連結白名單 ─────────
 
-const LAZYTODO_PATHS = /^lazytodo:\/\/(inbox|today|todos|quick|class|calendar(\/\d{4}-\d{2}-\d{2})?|note\/[A-Za-z0-9_-]{1,80})$/;
+const LAZYTODO_PATHS = /^lazytodo:\/\/(inbox|today|todos|quick|class|backup|calendar(\/\d{4}-\d{2}-\d{2})?|note\/[A-Za-z0-9_-]{1,80})$/;
 /** 其他自己的 App 的 scheme（從 PUSH_APPS 來）。新 App 要能被點開就加進 PUSH_APPS（或用 PUSH_EXTRA_SCHEMES 變數，逗號分隔）。 */
 const APP_SCHEMES = () => Object.values(PUSH_APPS).flatMap((a) => a.schemes).filter((x) => x !== "lazytodo");
 const SAFE_PATH = /^[A-Za-z0-9._~\/-]{0,120}(\?[A-Za-z0-9._~=&%-]{0,200})?$/;
@@ -140,7 +140,7 @@ export function checkOpen(open, env) {
   if (typeof open !== "string") return { error: "open 要是字串" };
   const s = open.trim();
   if (Object.hasOwn(OPEN_TARGETS, s)) return { url: OPEN_TARGETS[s].url };
-  if (s.startsWith("lazytodo://")) return LAZYTODO_PATHS.test(s) ? { url: s } : { error: `金魚腦只能開 inbox、today、todos、calendar/日期、note/<id>：${s}` };
+  if (s.startsWith("lazytodo://")) return LAZYTODO_PATHS.test(s) ? { url: s } : { error: `金魚腦只能開 inbox、today、todos、backup、calendar/日期、note/<id>：${s}` };
   const m = s.match(/^([a-z][a-z0-9+.-]{1,30}):\/\/(.*)$/i);
   if (!m) return { error: "連結格式不對" };
   const scheme = m[1].toLowerCase();
@@ -335,13 +335,17 @@ export async function notifyReleases(env, apps, fetchImpl = fetch) {
     seen++;
     if (first) continue;
     const ver = [a.version, a.build ? `(${a.build})` : ""].filter(Boolean).join(" ");
+    // 金魚腦：點了先開金魚腦自動備份，備份好再帶去 Feather（使用者要求「每次更新都先備份」）
+    const lazy = a.repo === "lazy-todo-ios";
     const r = await sendPush(env, {
       source: "release",
       appName: clip(a.name || "App", 30),
       icon: a.icon,
       title: `${ver} 可以更新了`.trim(),
-      body: clip(firstNoteLine(a.notes), 120) || "點了打開 Feather 更新",
-      open: "feather://",
+      body: lazy
+        ? clip(["點這則會先自動備份，再帶你去 Feather 更新", firstNoteLine(a.notes)].filter(Boolean).join("。"), 160)
+        : clip(firstNoteLine(a.notes), 120) || "點了打開 Feather 更新",
+      open: lazy ? "lazytodo://backup" : "feather://",
     }, fetchImpl);
     if (r.ok) pushed++;
   }

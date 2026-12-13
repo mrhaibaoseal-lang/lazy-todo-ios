@@ -29,6 +29,7 @@ final class AppRouter: ObservableObject {
         case calendar(Date?)
         case classroom(camera: Bool)
         case note(UUID)
+        case backup          // 新版本通知：先自動備份，再去 Feather 更新（備份只是複製，不會改資料）
     }
 
     static func link(for url: URL) -> Link {
@@ -41,6 +42,7 @@ final class AppRouter: ObservableObject {
         case "todos": return .todos
         case "calendar": return .calendar(parseDay(last))
         case "class": return .classroom(camera: last == "camera")
+        case "backup": return .backup
         case "note":
             guard let id = UUID(uuidString: last) else { return .home }
             return .note(id)
