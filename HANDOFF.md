@@ -5,6 +5,7 @@
 - 早期試水溫版的 SPEC.md、使用說明.md 已刪除；`正式版計畫.md` 是每次規劃定案的規格累積。
 - **CI（`.github/workflows/build.yml`）**：PR 跑測試（兩台平行：shard a＝前半介面測試，shard b＝其他全部，新加的測試自動落在 b）＋另一台同時打包；合併進 main 只打包＋發佈（不重跑測試，約 10 分鐘）；只改 muse-bridge／文件／design 不觸發；同一 PR 新 push 取消舊的；介面測試失敗自動重試一次；發佈到 Feather 失敗會再試 2 次。新增介面測試要分到 shard a 就把名字加進 `SHARD_A`。
 - 使用者偏好：一次做完、CI 過就自己合併發佈、最後一次回報。
+- **每次發佈前確保使用者資料已備份（固定流程，2026-12-13 起）**：規則寫在 `CLAUDE.md`「發佈前資料備份」；做法見本檔最後「自動備份」一節。
 
 ## 歷史紀錄：試水溫版到第 7 階段（2026-12-09）
 - 試水溫版完成；打包規則已修正（PR #1：FlareStore App Group、build 號用 run_number、CLAUDE.md）。
@@ -317,3 +318,12 @@
 ## 小工具「週」標題被切掉修正（2026-12-13）
 - 症狀：直式特大「週」內容太多（今天 3 件＋別忘了 3 行＋這週 6 天＋月曆＋接下來 3 件）時，最上面「週日 12/13／今天 3 件」被切掉一半。原因：選中的組合實際比小工具高，外層 `.frame(maxHeight: .infinity)` 沒設 minHeight 會跟著長高，系統把整塊置中，上下都被裁。
 - 修法（`LazyTodoWidget/PageWidgets.swift`）：標題列抽成 `WeekHeader` 固定在最上面，不參與縮減；`weekFits` 改成依序縮：接下來 3→1 → 這週 6→3 → 別忘了 3→1 → 這週→0 → 今天要做→1 → 別忘了、接下來收掉；外層加 `minHeight: 0` ＋ `.clipped()`，萬一還是太高只裁最下面。特大下半高 170→176（月曆 6 列放得下）。
+
+## 自動備份（2026-12-13，使用者：「每次更新都先幫我備份裡面資料，我再安裝」）
+- `LazyTodo/AutoBackup.swift`：備份在 App 自己的文件夾 `金魚腦備份/自動備份/<時間>_build<N>/`（檔案 App 看得到；**不在 App Group**，別的 App 洗掉 App Group 也不會連備份一起洗）。每份＝`資料.json`（`Backup.snapshot`，格式同手動匯出但 files 是空的）＋`說明.json`（時間、版本、原因、筆數）＋ Photos／PDFs／Icons／Audio 整個資料夾 `copyItem`（APFS 參照複製，幾乎不佔空間、很快）。先寫 `.tmp` 完成才改名。留最近 5 份，資料最多的那份一定保留。
+- 時機：①回前景時查 GitHub Release（`api.github.com/repos/mrhaibaoseal-lang/lazy-todo-ios/releases`，20 分鐘最多一次，標籤 `feather-v…-<build>` 比 CFBundleVersion）有新版 → 立刻備份並跳「已經備份好，可以去 Feather 更新」；②有新版還沒裝時每次切出 App 補一份最新的（距上一份 > 5 分鐘）；③平常每天第一次切出 App 備份一份；④背景刷新（`MuseBackground` 同一個 id，現在沒連 Muse 也會排）也會查新版；⑤Bark「可以更新了」通知（Worker 1.5.0，只有金魚腦）改開 `lazytodo://backup` → 先備份再提示打開 Feather。舊版 App 不認得這個連結，只會開首頁。
+- 更新後檢查：`checkDataAfterLaunch`：build 變了且筆數比最新備份少 > 20%（平常少 > 50%）→ 提醒「從備份補回」（只補缺的，同手動還原）。
+- 設定 → 備份 →「自動備份」：列表、現在備份、點一份補回、左滑刪除。
+- 手動匯出也改成含課堂錄音（`Backup.folders` 加 Audio，子資料夾用 `filePaths` 列舉）。
+- 限制：刪掉 App 會連備份一起刪（在 App 文件夾）；手動匯出的單一 JSON 還原時整包讀進記憶體，很大時可能還原失敗，自動備份資料夾沒有這問題。
+- 測試 `LazyTodoTests/AutoBackupTests.swift`、`muse-bridge/test/push.test.js`。

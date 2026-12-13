@@ -24,8 +24,9 @@ struct LazyTodoApp: App {
                 .preferredColorScheme(.dark)
         }
         .modelContainer(Persistence.shared)
-        // AI 要看整篇筆記時，App 沒開也有機會在背景先傳（iOS 決定時間，不保證）
+        // AI 要看整篇筆記時，App 沒開也有機會在背景先傳；也順便查有沒有新版、有就先備份（iOS 決定時間，不保證）
         .backgroundTask(.appRefresh(MuseBackground.id)) {
+            await AutoBackup.shared.backgroundRefresh()
             await MuseSync.shared.backgroundRefresh()
         }
     }

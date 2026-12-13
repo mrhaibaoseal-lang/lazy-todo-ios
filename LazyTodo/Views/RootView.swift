@@ -10,6 +10,8 @@ struct RootView: View {
     @State private var openedProject: Project?
     @State private var classNote: Note?
     @ObservedObject private var rec = ClassRecorder.shared
+    @ObservedObject private var autoBackup = AutoBackup.shared
+    @State private var backupRestoreMessage: String?
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -42,10 +44,18 @@ struct RootView: View {
                 Task { await MuseSync.shared.sync(context: context) }
             }
             if phase == .background {
+                // 先備份（有新版還沒裝、或今天還沒備份），再做其他事
+                AutoBackup.shared.onBackground(context)
                 MuseSync.shared.uploadSnapshotOnLeave(context: context)
+            }
+            if phase == .active {
+                // 查 GitHub 有沒有新版：有就先備份一份並提醒（20 分鐘內查過就跳過）
+                Task { await AutoBackup.shared.checkForUpdate(context) }
             }
         }
         .task {
+            // 更新完第一次打開：和更新前的備份比筆數，少很多就問要不要補回
+            AutoBackup.shared.checkDataAfterLaunch(context)
             TodoOps.applyWidgetToggles(context)
             await MuseSync.shared.sync(context: context)
         }
@@ -59,6 +69,10 @@ struct RootView: View {
         .sheet(item: $openedNote) { NoteDetailSheet(note: $0) }
         .sheet(item: $openedTodo) { TodoDetailSheet(todo: $0) }
         .sheet(item: $openedProject) { p in NavigationStack { ProjectDetailView(project: p) }.preferredColorScheme(.dark) }
+        .alert(item: $autoBackup.notice) { notice in backupAlert(notice) }
+        .alert(backupRestoreMessage ?? "", isPresented: Binding(get: { backupRestoreMessage != nil }, set: { if !$0 { backupRestoreMessage = nil } })) {
+            Button("好") { backupRestoreMessage = nil }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NotificationHandler.openItem)) { n in
             openFromNotification(n.userInfo as? [String: String] ?? [:])
         }
@@ -78,6 +92,41 @@ struct RootView: View {
                   let m = (try? context.fetch(FetchDescriptor<Milestone>(predicate: #Predicate { $0.id == id })))?.first,
                   let p = m.project {
             openedProject = p
+        }
+    }
+
+    private func backupAlert(_ notice: AutoBackup.Notice) -> Alert {
+        let df = DateFormatter()
+        df.dateFormat = "M/d HH:mm"
+        switch notice {
+        case .updateReady(let remote, let item):
+            return Alert(
+                title: Text("金魚腦有新版（\(remote)）"),
+                message: Text("已經先幫你備份好了（\(df.string(from: item.info.createdAt))，\(item.info.summary)）。可以去 Feather 更新；切過去時會再補備份一次最新的。"),
+                primaryButton: .default(Text("打開 Feather")) { AutoBackup.openFeather() },
+                secondaryButton: .cancel(Text("等一下")))
+        case .backedUpForInstall(let item):
+            guard let item else {
+                return Alert(title: Text("備份失敗"),
+                             message: Text("這次沒有備份成功，先不要更新。可以到設定 →「自動備份」再按一次「現在備份」。"),
+                             dismissButton: .default(Text("好")))
+            }
+            return Alert(
+                title: Text("備份好了，可以更新"),
+                message: Text("\(df.string(from: item.info.createdAt))，\(item.info.summary)。"),
+                primaryButton: .default(Text("打開 Feather")) { AutoBackup.openFeather() },
+                secondaryButton: .cancel(Text("等一下")))
+        case .dataDropped(let current, let item):
+            return Alert(
+                title: Text("資料好像變少了"),
+                message: Text("現在只有 \(current) 筆，\(df.string(from: item.info.createdAt)) 的備份有 \(item.info.total) 筆（\(item.info.summary)）。要從備份補回缺少的嗎？只會補回，不會刪掉或覆蓋現在的資料。"),
+                primaryButton: .default(Text("從備份補回")) {
+                    let msg = autoBackup.restore(item, into: context)
+                    autoBackup.dismissDrop(item)
+                    // 等這個提醒收起來再顯示結果
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { backupRestoreMessage = msg }
+                },
+                secondaryButton: .cancel(Text("不用")) { autoBackup.dismissDrop(item) })
         }
     }
 
@@ -114,6 +163,9 @@ struct RootView: View {
         case .classroom(let camera):
             // lazytodo://class（控制中心、捷徑）、lazytodo://class/camera（動態島「拍簡報」）
             rec.open(camera: camera)
+        case .backup:
+            // 新版本通知：先把現在的資料備份好，再提示去 Feather 更新
+            autoBackup.backupForInstall(context)
         case .note(let id):
             router.tab = AppRouter.notes
             openedNote = (try? context.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.id == id })))?.first
