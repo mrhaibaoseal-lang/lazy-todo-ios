@@ -108,6 +108,14 @@
 - 沒做／要靠實機：分享選單、OCR 記憶體、注音輸入法、通知、小工具、日期表貼上畫面的點擊（日期表邏輯有單元測試）。
 - 測試是在沒有 Mac 的情況下寫的，第一次跑可能要依 CI 失敗訊息調整找元件的方式。
 
+## 電腦版（2026-12-10 規劃定案，尚未開工）
+- 規格：`正式版計畫.md` 最後一節「電腦版（Windows）＋手機電腦同步」；草稿 W1～W10 https://claude.ai/artifact/FDKDHNjYxJCCxtcMMi458w
+- 技術：WinUI 3＋C#（`windows/`，CI windows-latest 打包免安裝 zip）；同步用 Cloudflare Workers＋D1＋R2（`cloud/`），私人同步金鑰；FlareStore 沒有 CloudKit。
+- 下一步：階段 0 雲端＋階段 1 iPhone 同步（同步引擎與衝突處理，建議 Opus）；Cloudflare 資源已備妥（見下），開工時請使用者在 Workers Builds 授權 GitHub。使用者 2026-12-10 說先不要開工，等他開口。
+- 之後階段 2～5 介面開發建議 Sonnet。
+- Cloudflare 現況（2026-12-10）：帳號 ID `b5d8dcd4146ccc7948a310d4b87bfc18`（使用者已有其他 Workers）；已建 D1 `lazytodo`（id `98ad0b22-5621-4a15-bfdc-5be97a886141`）。R2 已開通，bucket `lazytodo-files`（不公開）已建；預算提醒 1 美元＋預設 10 美元，寄使用者 email。
+- 部署方式改成 Cloudflare Workers Builds（Cloudflare 連 GitHub repo，root `cloud/`，push 自動部署），**不用 API Token、不用 GitHub Secrets**；GitHub 授權那一步要使用者自己按。同步金鑰改為第一台裝置呼叫 `/setup` 時由 Worker 產生（D1 存雜湊），手機以 QR code 給電腦，不需要手動設 Worker secret。
+
 ## 下一階段（建議順序）
 1. （已完成，見上）分享選單、照片、OCR。
 2. （已完成，見上）小工具、回顧機制、機位圖。
