@@ -90,10 +90,21 @@ struct SettingsView: View {
                     Button { importingBackup = true } label: {
                         Label("從備份還原", systemImage: "arrow.down.doc")
                     }
+                    NavigationLink {
+                        AutoBackupListView()
+                    } label: {
+                        HStack {
+                            Label("自動備份", systemImage: "clock.arrow.circlepath")
+                            Spacer()
+                            Text(AutoBackup.shared.items.first.map { AutoBackupListView.dateText($0.info.createdAt) } ?? "還沒有")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.autoBackup")
                 } header: {
                     Text("備份")
                 } footer: {
-                    Text("資料只存在這支手機（沒有雲端）。建議偶爾匯出一份存到「檔案」或傳到電腦。還原只會補回缺少的，不會覆蓋現有資料。")
+                    Text("資料只存在這支手機（沒有雲端）。匯出的備份會自動存一份在「檔案」App →「我的 iPhone」→「金魚腦」→「金魚腦備份」，建議再傳到電腦。還原只會補回缺少的，不會覆蓋現有資料。")
                 }
                 .sheet(item: $backupURL) { ActivityView(items: [$0]) }
                 .fileImporter(isPresented: $importingBackup, allowedContentTypes: [.json]) { result in

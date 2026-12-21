@@ -141,11 +141,33 @@ struct BackupFile: Codable {
 // MARK: - 備份與還原
 
 enum Backup {
-    private static let folders = ["Photos", "PDFs", "Icons"]
+    /// App Group 裡要一起備份的檔案資料夾（照片、PDF、自訂圖示、課堂錄音）。
+    static let folders = ["Photos", "PDFs", "Icons", "Audio"]
 
-    /// 匯出全部資料成一個檔案（含照片、PDF、自訂圖示），可存到「檔案」或傳到電腦。
+    /// 資料夾裡所有檔案的相對路徑（含子資料夾，例如錄音的 <id>/seg-000.m4a）。
+    static func filePaths(in dir: URL) -> [String] {
+        let fm = FileManager.default
+        guard let e = fm.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey]) else { return [] }
+        let base = dir.standardizedFileURL.path
+        var out: [String] = []
+        for case let u as URL in e where (try? u.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+            let p = u.standardizedFileURL.path
+            guard p.hasPrefix(base + "/") else { continue }
+            out.append(String(p.dropFirst(base.count + 1)))
+        }
+        return out.sorted()
+    }
+
+    /// 匯出全部資料成一個檔案（含照片、PDF、自訂圖示、錄音），可存到「檔案」或傳到電腦。
     @MainActor
     static func export(_ ctx: ModelContext) -> URL? {
+        let b = snapshot(ctx)
+        return write(b)
+    }
+
+    /// 資料庫裡的東西（不含檔案內容）。
+    @MainActor
+    static func snapshot(_ ctx: ModelContext) -> BackupFile {
         var b = BackupFile()
         b.drawers = ((try? ctx.fetch(FetchDescriptor<Drawer>())) ?? []).map {
             DrawerDTO(id: $0.id, name: $0.name, icon: $0.icon, colorKey: $0.colorKey, keywords: $0.keywords, sortIndex: $0.sortIndex, createdAt: $0.createdAt)
@@ -192,20 +214,56 @@ enum Backup {
             TemplateDTO(id: $0.id, name: $0.name, icon: $0.icon, summary: $0.summary, blocksData: $0.blocksData,
                         isScript: $0.isScript, drawerName: $0.drawerName, createdAt: $0.createdAt)
         }
-        if let base = SharedStore.containerURL {
-            for f in folders {
-                let dir = base.appendingPathComponent(f, isDirectory: true)
-                for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] {
-                    if let d = try? Data(contentsOf: dir.appendingPathComponent(name)) { b.files["\(f)/\(name)"] = d }
-                }
-            }
-        }
+        return b
+    }
+
+    @MainActor
+    private static func write(_ b: BackupFile) -> URL? {
+        // 照片、PDF 不能整包讀進記憶體再轉 JSON（檔案一多 App 會被系統砍掉＝閃退）。
+        // 先寫資料部分，再一個檔案一個檔案以 base64 串流寫進 "files"，格式跟以前一樣，舊版也還原得了。
         let df = DateFormatter()
         df.dateFormat = "yyyyMMdd-HHmm"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("金魚腦備份-\(df.string(from: Date())).json")
+        let fm = FileManager.default
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+        let outDir = docs.appendingPathComponent("金魚腦備份", isDirectory: true)
+        try? fm.createDirectory(at: outDir, withIntermediateDirectories: true)
+        let url = outDir.appendingPathComponent("金魚腦備份-\(df.string(from: Date())).json")
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
-        guard let data = try? enc.encode(b), (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+        guard let headData = try? enc.encode(b),
+              var head = try? JSONSerialization.jsonObject(with: headData) as? [String: Any] else { return nil }
+        head.removeValue(forKey: "files")
+        guard let headOut = try? JSONSerialization.data(withJSONObject: head),
+              let last = headOut.lastIndex(of: UInt8(ascii: "}")) else { return nil }
+        try? fm.removeItem(at: url)
+        guard fm.createFile(atPath: url.path, contents: nil), let h = try? FileHandle(forWritingTo: url) else { return nil }
+        defer { try? h.close() }
+        do {
+            try h.write(contentsOf: headOut[headOut.startIndex..<last])
+            try h.write(contentsOf: Data(",\"files\":{".utf8))
+            var first = true
+            if let base = SharedStore.containerURL {
+                for f in folders {
+                    let dir = base.appendingPathComponent(f, isDirectory: true)
+                    for name in filePaths(in: dir) {
+                        try autoreleasepool {
+                            guard let d = try? Data(contentsOf: dir.appendingPathComponent(name), options: .alwaysMapped),
+                                  let key = try? JSONEncoder().encode("\(f)/\(name)") else { return }
+                            if !first { try h.write(contentsOf: Data(",".utf8)) }
+                            first = false
+                            try h.write(contentsOf: key)
+                            try h.write(contentsOf: Data(":\"".utf8))
+                            try h.write(contentsOf: d.base64EncodedData())
+                            try h.write(contentsOf: Data("\"".utf8))
+                        }
+                    }
+                }
+            }
+            try h.write(contentsOf: Data("}}".utf8))
+        } catch {
+            try? fm.removeItem(at: url)
+            return nil
+        }
         return url
     }
 
@@ -216,9 +274,28 @@ enum Backup {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        guard let data = try? Data(contentsOf: url), let b = try? dec.decode(BackupFile.self, from: data) else {
+        guard let data = try? Data(contentsOf: url, options: .alwaysMapped), let b = try? dec.decode(BackupFile.self, from: data) else {
             return "讀不到這個備份檔"
         }
+        return apply(b, filesFrom: nil, into: ctx)
+    }
+
+    /// 從自動備份資料夾還原（資料.json＋照片／PDF／圖示／錄音資料夾）。
+    @MainActor
+    static func restore(folder: URL, into ctx: ModelContext) -> String {
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent(AutoBackup.dataFile)),
+              let b = try? dec.decode(BackupFile.self, from: data) else {
+            return "讀不到這份備份"
+        }
+        return apply(b, filesFrom: folder, into: ctx)
+    }
+
+    /// 還原的共同部分：已經有的（同一個 id）不動，只把缺的加回來。
+    /// `filesFrom`：自動備份資料夾（檔案放在裡面的 Photos／PDFs／Icons／Audio），缺的才複製回去。
+    @MainActor
+    static func apply(_ b: BackupFile, filesFrom dir: URL?, into ctx: ModelContext) -> String {
         var added = 0
 
         var drawers = (try? ctx.fetch(FetchDescriptor<Drawer>())) ?? []
@@ -327,6 +404,18 @@ enum Backup {
                 guard !FileManager.default.fileExists(atPath: u.path) else { continue }
                 try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? d.write(to: u)
+            }
+            if let dir {
+                let fm = FileManager.default
+                for f in folders {
+                    let src = dir.appendingPathComponent(f, isDirectory: true)
+                    for rel in filePaths(in: src) {
+                        let to = base.appendingPathComponent(f).appendingPathComponent(rel)
+                        guard !fm.fileExists(atPath: to.path) else { continue }
+                        try? fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try? fm.copyItem(at: src.appendingPathComponent(rel), to: to)
+                    }
+                }
             }
         }
         try? ctx.save()
