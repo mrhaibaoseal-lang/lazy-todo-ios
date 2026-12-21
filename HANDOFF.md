@@ -331,7 +331,7 @@
 ## 電腦版第一階段（試用版，2026-12-22）
 - 規劃 https://claude.ai/artifact/8U5GteoHVxmgssTxnJFzaT （取代 PR #12 的順序與技術）。格式與 API 定在 `docs/desktop-sync.md`，**手機、雲端、電腦都照它寫，改格式三邊一起改**。
 - **雲端**：PR #49 已合併，lazytodo-muse 1.6.0 已部署（`muse-bridge/src/sync.js`）。
-- **手機端**：程式完成，在 PR #50（草稿）。使用者說 build 154 裝好、有最新的自動備份之後才合併發佈。
+- **手機端**：PR #50 已合併，已發佈 build 157（2026-12-22），等實機測試。還沒接過真的 Worker。使用者要先裝好 154 並有自動備份，再裝 157。
 - **電腦版**（`desktop/`，Avalonia 12＋C#／.NET 10）：
   - `Core/`：沒有畫面的部分。`Models.cs` 資料與區塊、`DateParser.cs`／`Agenda.cs`（規則照手機的 `Shared/`，手機改規則這裡要跟著改）、`Ops.cs`（電腦的修改＋疊在畫面上的 `View`）、`Store.cs`（`%LOCALAPPDATA%\Goldfish`，權杖用 Windows 帳號加密）、`SyncClient.cs`、`Model.cs`（所有修改的入口）。
   - `App/`：畫面全用 C# 寫，沒有 XAML。內容一變整頁重畫，所以輸入框要由頁面自己留著、不能在 `Render` 裡重建。`Pdf.cs` 直接叫 PDFium（PDFtoImage 套件和 Avalonia 的 SkiaSharp 版本衝突，不能用）。
