@@ -354,7 +354,7 @@ export async function notifyReleases(env, apps, fetchImpl = fetch) {
 
 // ───────── 金魚腦自動通知 ─────────
 
-const WHO = { claude: "Claude", muse: "Muse" };
+const WHO = { claude: "Claude", muse: "Muse", desktop: "電腦版" };
 
 /** 金魚腦目前台灣時間幾點（0–23）。 */
 export function taipeiHour(ms) {
@@ -376,7 +376,7 @@ export async function notifyInbox(env, caller, fetchImpl = fetch) {
     source: "lazytodo",
     app: "lazytodo",
     id: "lazytodo-inbox",
-    title: `${WHO[caller] || "AI"} 幫你寫了東西，收件匣有 ${total} 件`,
+    title: caller === "desktop" ? `電腦版改了東西，有 ${total} 件等手機收下` : `${WHO[caller] || "AI"} 幫你寫了東西，收件匣有 ${total} 件`,
     body: `${names}${total > 3 ? " 等" : ""}。點了打開金魚腦匯入`,
     open: "i",
   }, fetchImpl);
@@ -416,7 +416,7 @@ export async function remindStaleInbox(env, now = Date.now(), fetchImpl = fetch)
     app: "lazytodo",
     id: "lazytodo-inbox",
     title: `還有 ${total} 件等你匯入金魚腦`,
-    body: "AI 幫你寫的東西還在收件匣，點了打開金魚腦",
+    body: "AI 或電腦版送來的東西還在收件匣，點了打開金魚腦",
     open: "i",
   }, fetchImpl);
   if (r.status !== "failed") {
