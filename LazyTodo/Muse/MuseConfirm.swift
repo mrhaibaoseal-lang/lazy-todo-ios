@@ -16,7 +16,7 @@ struct MusePendingConfirm: Codable, Identifiable, Equatable {
     var id: String { item.id }
 
     var reasonText: String { MuseConfirm.reasonText(reason) }
-    var sourceName: String { item.source == "claude" ? "Claude" : "Muse" }
+    var sourceName: String { MuseSync.sourceName(item.source) }
 }
 
 @MainActor
@@ -137,7 +137,7 @@ enum MuseConfirm {
     static func approve(_ p: MusePendingConfirm, in context: ModelContext) async -> Bool {
         remove([p.id])
         guard let o = MuseApply.perform(p.item, in: context) else { return false }
-        MuseActivity.append([MuseActivity.record(o)])
+        MuseActivity.append([MuseActivity.record(o, source: p.item.source)])
         try? context.save()
         WidgetSync.refresh(context)
         await ReviewScheduler.reschedule(context)

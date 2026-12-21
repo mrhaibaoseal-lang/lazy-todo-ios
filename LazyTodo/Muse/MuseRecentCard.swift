@@ -15,7 +15,7 @@ struct MuseRecentCard: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Image(systemName: "sparkles").foregroundStyle(.orange)
-                        Text("AI 剛幫你加了 \(records.count) 件")
+                        Text(title)
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.white)
                         Spacer()
@@ -46,6 +46,13 @@ struct MuseRecentCard: View {
         }
         .onAppear(perform: reload)
         .onChange(of: sync.activityTick) { _, _ in reload() }
+    }
+
+    /// 電腦版送來的是你自己改的，不要寫成 AI。
+    private var title: String {
+        let desktop = records.filter { $0.source == "desktop" }.count
+        if desktop == records.count { return "電腦版剛改了 \(records.count) 件" }
+        return desktop == 0 ? "AI 剛幫你加了 \(records.count) 件" : "AI 和電腦版剛改了 \(records.count) 件"
     }
 
     private var shown: [MuseRecord] { expanded ? records : Array(records.prefix(4)) }

@@ -29,6 +29,7 @@ struct NoteDTO: Codable {
     var pdfFileName: String?
     var pdfPages: Int
     var sectionOverride: Int?
+    var pdfOCRPending: Bool? = nil      // 舊備份沒有
 
     init(_ n: Note) {
         id = n.id; text = n.text; kindRaw = n.kindRaw; urlString = n.urlString; linkTitle = n.linkTitle
@@ -37,6 +38,7 @@ struct NoteDTO: Codable {
         projectID = n.project?.id; blocksData = n.blocksData; iconName = n.iconName; coverColorKey = n.coverColorKey
         isScript = n.isScript; pinned = n.pinned; archived = n.archived; coverStyle = n.coverStyle; coverPhoto = n.coverPhoto
         pdfFileName = n.pdfFileName; pdfPages = n.pdfPages; sectionOverride = n.sectionOverride
+        pdfOCRPending = n.pdfOCRPending ? true : nil
     }
 
     @MainActor
@@ -48,6 +50,7 @@ struct NoteDTO: Codable {
         n.coverColorKey = coverColorKey; n.isScript = isScript; n.pinned = pinned; n.archived = archived
         n.coverStyle = coverStyle; n.coverPhoto = coverPhoto; n.pdfFileName = pdfFileName; n.pdfPages = pdfPages
         n.sectionOverride = sectionOverride
+        n.pdfOCRPending = pdfOCRPending ?? false
         ctx.insert(n)
         n.drawer = drawers.first { $0.id == drawerID }
         n.project = projects.first { $0.id == projectID }
@@ -67,6 +70,7 @@ struct NoteDTO: Codable {
 
 struct DrawerDTO: Codable {
     var id: UUID; var name: String; var icon: String; var colorKey: String; var keywords: [String]; var sortIndex: Int; var createdAt: Date
+    var role: String? = nil             // 舊備份沒有
 }
 
 struct TodoListDTO: Codable {
@@ -78,12 +82,14 @@ struct TodoDTO: Codable {
     var createdAt: Date; var sourceNoteID: UUID?; var notes: String; var isFlagged: Bool; var listID: UUID?
     var repeatRule: String; var remindOffsets: [Int]; var subtasksData: Data?; var projectID: UUID?
     var sortIndex: Int; var showInCalendar: Bool
+    var repeatSpawned: Bool? = nil; var spawnedNextID: UUID? = nil   // 舊備份沒有
 }
 
 struct MilestoneDTO: Codable {
     var id: UUID; var title: String; var date: Date; var hasTime: Bool; var tentative: Bool; var done: Bool
     var doneAt: Date?; var icon: String; var templateID: String?; var noteID: UUID?; var remindEve: Bool
     var remindDay: Bool; var projectID: UUID?; var createdAt: Date
+    var eventID: String? = nil          // 舊備份沒有
 }
 
 struct ProjectDTO: Codable {
@@ -94,6 +100,7 @@ struct ProjectDTO: Codable {
     var milestones: [MilestoneDTO]
     var budget: Int? = nil; var members: [String]? = nil
     var overdueMuted: Bool? = nil
+    var classSlots: String? = nil; var geminiURL: String? = nil; var termStart: Date? = nil   // 舊備份沒有
 }
 
 struct ExpenseDTO: Codable {
@@ -170,7 +177,8 @@ enum Backup {
     static func snapshot(_ ctx: ModelContext) -> BackupFile {
         var b = BackupFile()
         b.drawers = ((try? ctx.fetch(FetchDescriptor<Drawer>())) ?? []).map {
-            DrawerDTO(id: $0.id, name: $0.name, icon: $0.icon, colorKey: $0.colorKey, keywords: $0.keywords, sortIndex: $0.sortIndex, createdAt: $0.createdAt)
+            DrawerDTO(id: $0.id, name: $0.name, icon: $0.icon, colorKey: $0.colorKey, keywords: $0.keywords, sortIndex: $0.sortIndex, createdAt: $0.createdAt,
+                      role: $0.role.isEmpty ? nil : $0.role)
         }
         b.lists = ((try? ctx.fetch(FetchDescriptor<TodoList>())) ?? []).map {
             TodoListDTO(id: $0.id, name: $0.name, colorKey: $0.colorKey, icon: $0.icon, sortIndex: $0.sortIndex, createdAt: $0.createdAt)
@@ -180,19 +188,23 @@ enum Backup {
             TodoDTO(id: $0.id, title: $0.title, dueDate: $0.dueDate, hasTime: $0.hasTime, isDone: $0.isDone, doneAt: $0.doneAt,
                     createdAt: $0.createdAt, sourceNoteID: $0.sourceNoteID, notes: $0.notes, isFlagged: $0.isFlagged,
                     listID: $0.list?.id, repeatRule: $0.repeatRule, remindOffsets: $0.remindOffsets, subtasksData: $0.subtasksData,
-                    projectID: $0.projectID, sortIndex: $0.sortIndex, showInCalendar: $0.showInCalendar)
+                    projectID: $0.projectID, sortIndex: $0.sortIndex, showInCalendar: $0.showInCalendar,
+                    repeatSpawned: $0.repeatSpawned ? true : nil, spawnedNextID: $0.spawnedNextID)
         }
         b.projects = ((try? ctx.fetch(FetchDescriptor<Project>())) ?? []).map { p in
             ProjectDTO(id: p.id, name: p.name, icon: p.icon, colorKey: p.colorKey, kindRaw: p.kindRaw, startDate: p.startDate,
                        startLabel: p.startLabel, deadline: p.deadline, deadlineLabel: p.deadlineLabel, remindDays: p.remindDays,
                        courseID: p.courseID, finished: p.finished, syncCalendar: p.syncCalendar,
                        sourceMilestoneID: p.sourceMilestoneID, sourceBlockID: p.sourceBlockID, createdAt: p.createdAt,
-                       milestones: p.milestones.map { m in
+                       // 剛刪掉的里程碑不能讀（會閃退）；依 id 排序，內容沒變時每次匯出都一樣
+                       milestones: p.liveMilestones.sorted { $0.id.uuidString < $1.id.uuidString }.map { m in
                            MilestoneDTO(id: m.id, title: m.title, date: m.date, hasTime: m.hasTime, tentative: m.tentative,
                                         done: m.done, doneAt: m.doneAt, icon: m.icon, templateID: m.templateID, noteID: m.noteID,
-                                        remindEve: m.remindEve, remindDay: m.remindDay, projectID: m.projectID, createdAt: m.createdAt)
+                                        remindEve: m.remindEve, remindDay: m.remindDay, projectID: m.projectID, createdAt: m.createdAt,
+                                        eventID: m.eventID)
                        },
-                       budget: p.budget, members: p.members, overdueMuted: p.overdueMuted ? true : nil)
+                       budget: p.budget, members: p.members, overdueMuted: p.overdueMuted ? true : nil,
+                       classSlots: p.classSlots.isEmpty ? nil : p.classSlots, geminiURL: p.geminiURL, termStart: p.termStart)
         }
         b.expenses = ((try? ctx.fetch(FetchDescriptor<Expense>())) ?? []).map {
             ExpenseDTO(id: $0.id, amount: $0.amount, title: $0.title, categoryKey: $0.categoryKey, date: $0.date, projectID: $0.projectID,
@@ -301,7 +313,7 @@ enum Backup {
         var drawers = (try? ctx.fetch(FetchDescriptor<Drawer>())) ?? []
         for d in b.drawers where !drawers.contains(where: { $0.id == d.id || $0.name == d.name }) {
             let x = Drawer(name: d.name, icon: d.icon, colorKey: d.colorKey, keywords: d.keywords, sortIndex: d.sortIndex)
-            x.id = d.id; x.createdAt = d.createdAt
+            x.id = d.id; x.createdAt = d.createdAt; x.role = d.role ?? ""
             ctx.insert(x); drawers.append(x)
         }
         // 名稱相同的抽屜當成同一個
@@ -328,12 +340,14 @@ enum Backup {
             x.sourceMilestoneID = p.sourceMilestoneID; x.sourceBlockID = p.sourceBlockID; x.createdAt = p.createdAt
             x.budget = p.budget; x.members = p.members ?? []
             x.overdueMuted = p.overdueMuted ?? false
+            x.classSlots = p.classSlots ?? ""; x.geminiURL = p.geminiURL; x.termStart = p.termStart
             ctx.insert(x)
             for m in p.milestones {
                 let y = Milestone(title: m.title, date: m.date)
                 y.id = m.id; y.hasTime = m.hasTime; y.tentative = m.tentative; y.done = m.done; y.doneAt = m.doneAt
                 y.icon = m.icon; y.templateID = m.templateID; y.noteID = m.noteID; y.remindEve = m.remindEve
                 y.remindDay = m.remindDay; y.projectID = m.projectID; y.createdAt = m.createdAt
+                y.eventID = m.eventID
                 ctx.insert(y)
                 y.project = x
             }
@@ -355,6 +369,7 @@ enum Backup {
             x.id = t.id; x.isDone = t.isDone; x.doneAt = t.doneAt; x.createdAt = t.createdAt; x.sourceNoteID = t.sourceNoteID
             x.notes = t.notes; x.isFlagged = t.isFlagged; x.repeatRule = t.repeatRule; x.remindOffsets = t.remindOffsets
             x.subtasksData = t.subtasksData; x.projectID = t.projectID; x.sortIndex = t.sortIndex; x.showInCalendar = t.showInCalendar
+            x.repeatSpawned = t.repeatSpawned ?? false; x.spawnedNextID = t.spawnedNextID
             ctx.insert(x)
             let listName = b.lists.first { $0.id == t.listID }?.name
             x.list = lists.first { $0.id == t.listID } ?? lists.first { $0.name == listName }
