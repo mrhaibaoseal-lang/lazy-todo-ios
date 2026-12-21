@@ -22,9 +22,10 @@
 import { handleWake, WAKE_TOOLS, callWakeTool } from "./wake.js";
 import { handleOpen, openURL, OPEN_TARGETS } from "./open.js";
 import { NOTE_SCHEMA, NOTE_TOOLS, callNoteTool, handleNoteApi, handleFile, sharedNotes } from "./notes.js";
+import { handleSync } from "./sync.js";
 import { sendPush, notifyInbox, pushReady, PUSH_LIMITS, PUSH_APPS, appForOpen } from "./push.js";
 
-export const VERSION = "1.5.0";
+export const VERSION = "1.6.0";
 export const LIMITS = {
   title: 200,
   body: 20000,
@@ -80,7 +81,7 @@ export async function sha256(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function randomToken(prefix) {
+export function randomToken(prefix) {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   return prefix + [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -112,7 +113,7 @@ async function getConfig(db, key) {
 }
 
 /** 取請求裡的 token：Authorization: Bearer xxx，或（給不能設標頭的連接器）路徑 /mcp/<token>。 */
-function bearer(request) {
+export function bearer(request) {
   const h = request.headers.get("authorization") || "";
   const m = h.match(/^Bearer\s+(.+)$/i);
   return m ? m[1].trim() : null;
@@ -126,6 +127,9 @@ async function checkToken(db, token, which) {
   if (!want) return false;
   return (await sha256(token)) === want;
 }
+
+/** 手機 App 的 token（sync.js 用）。 */
+export const checkAppToken = (db, token) => checkToken(db, token, "app");
 
 /** MCP 的客人是誰：muse／claude／null。 */
 async function mcpCaller(db, token) {
@@ -1185,6 +1189,8 @@ export async function handle(request, env) {
     }
     if (path === "/setup") return handleSetup(request, env, url);
     if (path === "/wake" || path.startsWith("/wake/")) return handleWake(request, env, path, url);
+    const syncRes = await handleSync(request, env, path, url);
+    if (syncRes) return syncRes;
     if (path.startsWith("/api/")) return handleApi(request, env, path);
     if (path.startsWith("/f/")) return handleFile(env, path.slice(3));
     if (path === "/mcp") return handleMcp(request, env, null);

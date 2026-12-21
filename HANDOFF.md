@@ -327,3 +327,9 @@
 - 手動匯出也改成含課堂錄音（`Backup.folders` 加 Audio，子資料夾用 `filePaths` 列舉）。
 - 限制：刪掉 App 會連備份一起刪（在 App 文件夾）；手動匯出的單一 JSON 還原時整包讀進記憶體，很大時可能還原失敗，自動備份資料夾沒有這問題。
 - 測試 `LazyTodoTests/AutoBackupTests.swift`、`muse-bridge/test/push.test.js`。
+
+## 電腦版第一階段（2026-12-21 開工，使用者選「先做試用版」）
+- 規劃 https://claude.ai/artifact/8U5GteoHVxmgssTxnJFzaT （取代 PR #12 的順序與技術）。格式與 API 定在 `docs/desktop-sync.md`，**手機、雲端、電腦都照它寫**。
+- 雲端完成：`muse-bridge/src/sync.js`（Worker 1.6.0）＋ `test/sync.test.js`。
+- 分工：手機端（`docs/desktop-sync.md`「手機端要做的」）可獨立做；電腦版在 `desktop/`（Avalonia＋C#）。兩邊不碰同一批檔案。
+- 發佈順序：Worker → 手機版（使用者要先裝好 build 154 讓它備份）→ 電腦版 zip。

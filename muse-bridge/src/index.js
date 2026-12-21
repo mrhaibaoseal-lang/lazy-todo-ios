@@ -2,6 +2,7 @@
 // 程式都在 core.js；排程：每天 03:17 清過期的「按需看筆記」與推播紀錄，每 30 分鐘看收件匣有沒有放太久沒匯入（push.js）。
 import { handle, ensureSchema } from "./core.js";
 import { cleanupNotes } from "./notes.js";
+import { cleanupSync } from "./sync.js";
 import { cleanupPush, remindStaleInbox } from "./push.js";
 export { PushHub } from "./hub.js";
 
@@ -16,6 +17,7 @@ export default {
       if (!event?.cron || event.cron === DAILY_CRON) {
         await cleanupNotes(env);
         await cleanupPush(env);
+        await cleanupSync(env);
       } else {
         await remindStaleInbox(env);
       }
