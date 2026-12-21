@@ -68,10 +68,21 @@ struct SettingsView: View {
                         }
                     }
                     .accessibilityIdentifier("settings.muse")
+                    NavigationLink {
+                        DesktopSyncView()
+                    } label: {
+                        HStack {
+                            Label("電腦版", systemImage: "desktopcomputer")
+                            Spacer()
+                            Text(DesktopSync.shared.enabled ? "同步中" : "關閉")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.desktop")
                 } header: {
                     Text("連接")
                 } footer: {
-                    Text("讓 Meta 的 Muse AI 幫你寫進待辦、筆記、清單、專案。")
+                    Text("Muse AI 可以幫你寫進待辦、筆記、清單、專案。電腦版可以在 Windows 上看全部內容。")
                 }
 
                 Section {
