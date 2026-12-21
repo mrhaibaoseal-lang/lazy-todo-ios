@@ -11,6 +11,8 @@ on:
     paths-ignore:
       - 'muse-bridge/**'
       - '.github/workflows/muse-bridge.yml'
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
       - 'design/**'
       - '模擬器/**'
       - '**.md'
@@ -20,6 +22,8 @@ on:
     paths-ignore:
       - 'muse-bridge/**'
       - '.github/workflows/muse-bridge.yml'
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
       - 'design/**'
       - '模擬器/**'
       - '**.md'

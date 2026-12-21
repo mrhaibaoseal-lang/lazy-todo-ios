@@ -1,0 +1,76 @@
+name: Desktop (Windows)
+
+# 電腦版：測試、打包免安裝 zip；合併進 main 才發 Release。
+# Release 標籤固定 desktop-latest 而且不設成 latest：手機的自動備份靠 feather-v… 判斷有沒有新版，不能混到。
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['desktop/**', 'muse-bridge/src/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  AVALONIA_TELEMETRY_OPTOUT: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - name: Test
+        shell: bash
+        run: SHOTS="$PWD/shots" dotnet test desktop/Tests -c Release
+      - name: Package
+        shell: bash
+        run: |
+          dotnet publish desktop/App -c Release -r win-x64 --self-contained -p:Version=0.1.${{ github.run_number }} -p:DebugType=none -o out/金魚腦
+          rm -f out/金魚腦/*.pdb
+          mv out/金魚腦/Goldfish.exe out/金魚腦/金魚腦.exe
+      - name: Start the real app
+        shell: pwsh
+        run: |
+          $p = Start-Process "out/金魚腦/金魚腦.exe" -PassThru
+          Start-Sleep 12
+          if ($p.HasExited) { Get-Content "$env:LOCALAPPDATA/Goldfish/error.log" -ErrorAction SilentlyContinue; throw "打開後就結束了（$($p.ExitCode)）" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $bmp.Save("$PWD/shots/windows.png")
+          $p.Refresh(); if (-not $p.MainWindowHandle) { throw "沒有出現視窗" }
+          if (Test-Path "$env:LOCALAPPDATA/Goldfish/error.log") { Get-Content "$env:LOCALAPPDATA/Goldfish/error.log"; throw "有錯誤紀錄" }
+          Stop-Process $p
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path "out/金魚腦" -DestinationPath Goldfish-windows.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: Goldfish-windows, path: Goldfish-windows.zip, compression-level: 0 }
+      - name: Release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
+        # 只有一個 Release，每次換掉裡面的檔案：手機的自動備份只看最近 5 個 Release，電腦版不能把 feather-v 的擠掉
+        run: |
+          title="金魚腦電腦版 0.1.${{ github.run_number }}（試用版）"
+          notes="Windows 免安裝版：下載 Goldfish-windows.zip，解壓縮後打開裡面的 金魚腦.exe。"
+          gh release view desktop-latest > /dev/null 2>&1 || gh release create desktop-latest --prerelease --latest=false --target "$GITHUB_SHA" --title "$title" --notes "$notes"
+          gh release upload desktop-latest Goldfish-windows.zip --clobber
+          gh release edit desktop-latest --title "$title" --notes "$notes"
