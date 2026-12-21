@@ -58,8 +58,7 @@ struct MuseConfirmCard: View {
     private var shown: [MusePendingConfirm] { expanded ? pending : Array(pending.prefix(4)) }
 
     private var senders: String {
-        let names = Set(pending.map(\.sourceName))
-        return names.count == 1 ? names.first! : "Muse 和 Claude"
+        Set(pending.map(\.sourceName)).sorted().joined(separator: "、")
     }
 
     private func row(_ p: MusePendingConfirm) -> some View {

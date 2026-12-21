@@ -118,6 +118,7 @@ final class MuseSync: ObservableObject {
         defaults.removeObject(forKey: Key.url)
         defaults.removeObject(forKey: Key.lastError)
         defaults.removeObject(forKey: Key.applied)
+        DesktopSync.shared.setEnabled(false)
         defaults.removeObject(forKey: MuseConfirm.key)   // 中斷後不再執行 AI 留下的待確認修改
         lastError = nil
         activityTick += 1
@@ -144,6 +145,8 @@ final class MuseSync: ObservableObject {
         }
         do {
             let imported = try await pullInbox(context: context)
+            // ack 之後才送電腦版的資料；另外跑，成敗和快慢都不影響這裡
+            Task { await DesktopSync.shared.sync(context: context) }
             try await uploadSnapshot(context: context)
             // AI 要看的整篇筆記（lazytodo_read_note）：失敗不影響收件匣
             await MuseNoteShare.shared.process(context: context)
@@ -168,6 +171,8 @@ final class MuseSync: ObservableObject {
         let items = try JSONDecoder().decode(MuseInboxResponse.self, from: data).items
         guard !items.isEmpty else { return [] }
 
+        // 正在跑的電腦版上傳是套用前讀的資料，不能算「已經包含這批修改」
+        DesktopSync.shared.inboxWillApply()
         var applied = Set(defaults.stringArray(forKey: Key.applied) ?? [])
         var names: [String] = []
         var records: [MuseRecord] = []
@@ -184,7 +189,7 @@ final class MuseSync: ObservableObject {
             }
             let (o, report) = MuseApply.applyReporting(item, in: context)
             if let o {
-                let r = MuseActivity.record(o)
+                let r = MuseActivity.record(o, source: item.source)
                 records.append(r)
                 names.append(r.line)
                 if let t = o.targetID { touched.insert(t) }
@@ -218,6 +223,7 @@ final class MuseSync: ObservableObject {
 
     /// App 切到背景時再上傳一次快照（使用者在 App 裡改的東西，Muse 不用等下次打開才看得到）。
     func uploadSnapshotOnLeave(context: ModelContext) {
+        DesktopSync.shared.syncOnLeave(context: context)
         guard isConnected, !syncing else { return }
         Task { @MainActor in
             let bg = UIApplication.shared.beginBackgroundTask(withName: "muse.snapshot")
@@ -234,6 +240,7 @@ final class MuseSync: ObservableObject {
         let context = Persistence.shared.mainContext
         try? await uploadSnapshot(context: context)
         await MuseNoteShare.shared.process(context: context)
+        await DesktopSync.shared.backgroundRefresh(context: context)
         MuseBackground.schedule()
     }
 
@@ -241,6 +248,14 @@ final class MuseSync: ObservableObject {
         let snap = MuseSnapshot.build(context)
         let data = try JSONEncoder().encode(snap)
         _ = try await request("PUT", "/api/snapshot", body: data)
+    }
+
+    nonisolated static func sourceName(_ source: String?) -> String {
+        switch source {
+        case "claude": return "Claude"
+        case "desktop": return "電腦版"
+        default: return "Muse"
+        }
     }
 
     static func kindName(_ kind: String) -> String {

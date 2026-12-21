@@ -180,6 +180,8 @@ struct MuseRecord: Codable, Identifiable, Equatable {
     var targetID: UUID?
     var undo: MuseUndo
     var undone = false
+    /// 誰送的：muse／claude／desktop（舊紀錄沒有）
+    var source: String? = nil
 
     static func == (a: MuseRecord, b: MuseRecord) -> Bool { a.id == b.id && a.undone == b.undone }
 }
@@ -217,9 +219,9 @@ enum MuseActivity {
         UserDefaults.standard.set(Date(), forKey: dismissedKey)
     }
 
-    static func record(_ o: MuseApply.Outcome) -> MuseRecord {
+    static func record(_ o: MuseApply.Outcome, source: String? = nil) -> MuseRecord {
         let line = o.kind == "action" ? o.title : "\(MuseSync.kindName(o.kind))：\(o.title)"
-        return MuseRecord(kind: o.kind, line: line, targetID: o.targetID, undo: o.undo)
+        return MuseRecord(kind: o.kind, line: line, targetID: o.targetID, undo: o.undo, source: source)
     }
 
     /// 復原一筆。成功回傳 true。
