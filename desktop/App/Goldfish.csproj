@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Goldfish</RootNamespace>
+    <!-- 組件名稱用英文（資源網址會用到）；打包時把 exe 改名成 金魚腦.exe -->
+    <AssemblyName>Goldfish</AssemblyName>
+    <Product>金魚腦</Product>
+    <AssemblyTitle>金魚腦</AssemblyTitle>
+    <Version>0.1.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>icon.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SatelliteResourceLanguages>zh-Hant</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Goldfish.Tests" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="162.0.8230" />
+    <PackageReference Include="bblanchon.PDFium.Linux" Version="162.0.8230" />
+    <ProjectReference Include="../Core/Goldfish.Core.csproj" />
+    <!-- 圖示和手機用同一份 -->
+    <AvaloniaResource Include="../../Assets/Icons.xcassets/*/*.png" Link="Icons/%(Filename)%(Extension)" />
+    <AvaloniaResource Include="icon.ico" />
+  </ItemGroup>
+</Project>
